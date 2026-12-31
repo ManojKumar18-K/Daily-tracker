@@ -17,7 +17,18 @@ No build step, no backend server, no external dependencies — just HTML, CSS, a
 - **Routine Templates:** Save recurring tasks and add them to any day instantly.
 - **History & Track Record:** Interactive monthly calendar with completion shading and moods, full day preview, search, and mood/category filters.
 - **Insights:** Streaks, completion rate, estimate accuracy, daily planned vs. extended hours chart, 12-week heatmap, time by category, extension reasons, and mood distribution.
-- **Sync & Backups:** Works offline in browser storage (`localStorage`), supports **private GitHub Gist sync** across phone and laptop, plus 1-click JSON, CSV, and Markdown export.
+- **Password Lock & Encryption (`unlock.html`):** Dedicated password setup & unlock page. Passwords are hashed locally with **PBKDF2-SHA256** (210,000 iterations, random salt) and used to encrypt your tasks, reflections, and sync token with **AES-256-GCM** — nothing sensitive is stored in this repository.
+- **Sync & Backups:** Works offline in encrypted browser storage (`localStorage`), supports **end-to-end encrypted private GitHub Gist sync** across phone and laptop, plus 1-click JSON, CSV, and Markdown export.
+
+---
+
+## Privacy & Security
+
+- **No API keys or passwords in source code:** This repository contains only the blank app files. No password, hash, token, or personal data is committed here.
+- **First-time password setup:** The first time you open the app, `unlock.html` asks you to create your own password (or click **Generate strong password** privately in your browser). Save it in your password manager — because it is never stored online, there is no remote reset.
+- **Encrypted at rest & in sync:** Your tasks, reflections, and GitHub token are encrypted with **AES-256-GCM** in `localStorage` and (by default) inside your private GitHub Gist.
+- **External visitors:** Anyone else opening your GitHub Pages URL only sees an empty setup screen in their own browser — they can never see your data.
+- **Auto-lock:** Daylog locks automatically when you close the tab or after your chosen inactivity timeout (default: 15 minutes). Click the padlock icon in the top bar to lock immediately.
 
 ---
 

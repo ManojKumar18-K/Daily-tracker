@@ -3,7 +3,18 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="robots" content="noindex, nofollow, noarchive" />
   <title>Daylog — Daily Task &amp; Time Tracker</title>
+  <script>
+    (function () {
+      try {
+        var key = sessionStorage.getItem('daylog_session_key');
+        if (!key || key.length < 20) {
+          location.replace('unlock.html' + (location.hash || ''));
+        }
+      } catch (e) {}
+    })();
+  </script>
   <meta name="description" content="Personal daily task tracker with planned time, time extensions, live timer, end-of-day reflections, and full GitHub-ready history." />
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='8' fill='%234f46e5'/><path d='M9 16.5l4.5 4.5L23 11' stroke='white' stroke-width='3' stroke-linecap='round' stroke-linejoin='round' fill='none'/></svg>" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
@@ -48,6 +59,9 @@
           <button class="sync-pill" id="topbar-sync-btn" type="button" title="Sync status — click to open Settings">
             <span class="sync-dot" id="topbar-sync-dot"></span>
             <span class="sync-label" id="topbar-sync-label">Local</span>
+          </button>
+          <button class="icon-btn" id="lock-now-btn" type="button" aria-label="Lock tracker" title="Lock Daylog">
+            <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="11" width="16" height="10" rx="2" ry="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>
           </button>
           <button class="icon-btn" id="theme-toggle-btn" type="button" aria-label="Toggle theme" title="Toggle light/dark mode">
             <svg class="icon-sun" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="5"/><line x1="12" y1="1" x2="12" y2="3"/><line x1="12" y1="21" x2="12" y2="23"/><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"/><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"/><line x1="1" y1="12" x2="3" y2="12"/><line x1="21" y1="12" x2="23" y2="12"/><line x1="4.22" y1="19.78" x2="5.64" y2="18.36"/><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"/></svg>
@@ -490,12 +504,60 @@
               </label>
             </div>
 
+            <div class="setting-row compact">
+              <div>
+                <div class="setting-name">Encrypt GitHub Gist backups</div>
+                <div class="setting-desc">Save only AES-256-GCM ciphertext to your private gist.</div>
+              </div>
+              <label class="switch">
+                <input type="checkbox" id="setting-encrypt-sync" />
+                <span class="slider"></span>
+              </label>
+            </div>
+
             <div class="btn-row">
               <button class="btn btn-primary btn-sm" id="sync-save-push-btn" type="button">Push to GitHub</button>
               <button class="btn btn-secondary btn-sm" id="sync-pull-btn" type="button">Pull from GitHub</button>
               <button class="btn btn-ghost btn-sm" id="sync-disconnect-btn" type="button">Disconnect</button>
             </div>
             <div class="sync-meta" id="sync-last-text">Last synced: never</div>
+          </div>
+
+          <!-- Security & Password Lock -->
+          <div class="card settings-card span-2">
+            <div class="settings-card-head">
+              <div>
+                <h2 class="section-title">Security &amp; Password Lock</h2>
+                <p class="section-sub">Your local tasks, notes, and sync token are encrypted with AES-256-GCM and protected by a PBKDF2-SHA256 hashed password. No passwords or keys exist in the repository.</p>
+              </div>
+              <span class="status-badge connected">Encrypted</span>
+            </div>
+
+            <div class="setting-row">
+              <div>
+                <div class="setting-name">Auto-lock after inactivity</div>
+                <div class="setting-desc">Automatically returns to the password screen when idle.</div>
+              </div>
+              <select id="setting-autolock" class="select-sm">
+                <option value="5">5 minutes</option>
+                <option value="15">15 minutes</option>
+                <option value="30">30 minutes</option>
+                <option value="0">When tab closes</option>
+              </select>
+            </div>
+
+            <form class="security-form" id="change-password-form" autocomplete="off">
+              <div class="setting-name">Change Password</div>
+              <div class="three-col">
+                <input type="password" id="cp-current" class="input" placeholder="Current password" autocomplete="current-password" required />
+                <input type="password" id="cp-new" class="input" placeholder="New password (6+ chars)" minlength="6" autocomplete="new-password" required />
+                <input type="password" id="cp-confirm" class="input" placeholder="Confirm new password" minlength="6" autocomplete="new-password" required />
+              </div>
+              <div class="btn-row">
+                <button type="submit" class="btn btn-primary btn-sm">Update Password &amp; Re-encrypt</button>
+                <button type="button" class="btn btn-secondary btn-sm" id="settings-lock-btn">Lock Now</button>
+              </div>
+            </form>
           </div>
 
           <!-- Backup & Export -->
@@ -738,6 +800,25 @@
   <!-- Toast Stack -->
   <div class="toast-container" id="toast-container" aria-live="polite" aria-atomic="true"></div>
 
+  <!-- Decrypt Gist Password Modal -->
+  <div class="modal-backdrop hidden" id="modal-decrypt-gist" role="dialog" aria-modal="true" aria-labelledby="decrypt-gist-title">
+    <form class="modal modal-sm" id="decrypt-gist-form">
+      <div class="modal-header">
+        <h3 id="decrypt-gist-title">Decrypt GitHub Backup</h3>
+        <button class="icon-btn" data-close-modal="modal-decrypt-gist" type="button" aria-label="Close">×</button>
+      </div>
+      <div class="modal-body">
+        <p class="modal-sub">This backup was encrypted on another device. Enter the password used to lock that backup.</p>
+        <input type="password" id="decrypt-gist-password" class="input" placeholder="Backup password" required />
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-secondary" data-close-modal="modal-decrypt-gist" type="button">Cancel</button>
+        <button class="btn btn-primary" type="submit">Decrypt</button>
+      </div>
+    </form>
+  </div>
+
+  <script src="crypto.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

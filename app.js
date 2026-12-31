@@ -6,7 +6,9 @@
 
   const STORAGE_KEY = 'daylog_v1';
   const SYNC_KEY = 'daylog_sync_v1';
+  const THEME_HINT_KEY = 'daylog_theme_hint';
   const GIST_FILENAME = 'daylog-data.json';
+  const cryptoApi = window.DaylogCrypto;
 
   const MOODS = {
     great: { emoji: '😄', label: 'Great' },
@@ -27,7 +29,8 @@
         theme: 'system',
         defaultDuration: 60,
         defaultCategory: 'Work',
-        sound: true
+        sound: true,
+        autoLockMin: 15
       },
       templates: [
         { id: uid(), title: 'Morning planning & priorities', durationMin: 15, category: 'Admin' },
@@ -44,13 +47,14 @@
       token: '',
       gistId: '',
       autoSync: false,
+      encryptSync: true,
       lastSyncedAt: null
     };
   }
 
   // ---------- Runtime State ----------
-  let state = loadState();
-  let syncCfg = loadSyncConfig();
+  let state = defaultState();
+  let syncCfg = defaultSyncConfig();
   let activeView = 'today';
   let currentDate = todayKey();
   let taskFilter = 'all';
@@ -66,8 +70,11 @@
   let timerInterval = null;
   let reflectionSaveTimer = null;
   let autoSyncTimer = null;
+  let autoLockTimer = null;
   let confirmResolver = null;
+  let decryptResolver = null;
   let isSyncing = false;
+  let saveQueue = Promise.resolve();
 
   // ---------- Utilities ----------
   function uid() {
@@ -203,14 +210,18 @@
     return day.tasks.find(t => t.id === taskId) || null;
   }
 
-  // ---------- Persistence ----------
-  function loadState() {
+  // ---------- Persistence (AES-256-GCM Encrypted) ----------
+  async function loadStateAsync() {
     try {
       const raw = localStorage.getItem(STORAGE_KEY);
       if (!raw) return defaultState();
-      const parsed = JSON.parse(raw);
+      let parsed = JSON.parse(raw);
+      if (cryptoApi && cryptoApi.isEncryptedEnvelope(parsed)) {
+        parsed = await cryptoApi.decryptJSON(parsed);
+      }
       return normalizeState(parsed);
     } catch (e) {
+      toast('Could not decrypt local data. You may need to re-unlock.', 'error');
       return defaultState();
     }
   }
@@ -229,34 +240,84 @@
 
   function saveState(opts = {}) {
     state.updatedAt = new Date().toISOString();
-    try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
-    } catch (e) {
-      toast('Could not save locally (storage may be full). Export a backup!', 'error');
-    }
+    const snapshot = JSON.parse(JSON.stringify(state));
+    saveQueue = saveQueue.then(async () => {
+      try {
+        if (cryptoApi && cryptoApi.isUnlocked()) {
+          const enc = await cryptoApi.encryptJSON(snapshot);
+          localStorage.setItem(STORAGE_KEY, JSON.stringify(enc));
+        } else {
+          localStorage.setItem(STORAGE_KEY, JSON.stringify(snapshot));
+        }
+      } catch (e) {
+        toast('Could not save locally (storage may be full). Export a backup!', 'error');
+      }
+    });
     if (!opts.skipSync && syncCfg.autoSync && syncCfg.token && syncCfg.gistId) {
       scheduleAutoSync();
     }
   }
 
-  function loadSyncConfig() {
+  async function loadSyncConfigAsync() {
     try {
       const raw = localStorage.getItem(SYNC_KEY);
       if (!raw) return defaultSyncConfig();
-      return Object.assign(defaultSyncConfig(), JSON.parse(raw));
+      let parsed = JSON.parse(raw);
+      if (cryptoApi && cryptoApi.isEncryptedEnvelope(parsed)) {
+        parsed = await cryptoApi.decryptJSON(parsed);
+      }
+      return Object.assign(defaultSyncConfig(), parsed);
     } catch (e) {
       return defaultSyncConfig();
     }
   }
 
   function saveSyncConfig() {
-    localStorage.setItem(SYNC_KEY, JSON.stringify(syncCfg));
+    const snapshot = Object.assign({}, syncCfg);
+    saveQueue = saveQueue.then(async () => {
+      try {
+        if (cryptoApi && cryptoApi.isUnlocked()) {
+          const enc = await cryptoApi.encryptJSON(snapshot);
+          localStorage.setItem(SYNC_KEY, JSON.stringify(enc));
+        } else {
+          localStorage.setItem(SYNC_KEY, JSON.stringify(snapshot));
+        }
+      } catch (e) {
+        // ignore
+      }
+    });
     updateSyncUI();
+  }
+
+  function lockApp() {
+    if (timerInterval) clearInterval(timerInterval);
+    if (autoLockTimer) clearTimeout(autoLockTimer);
+    if (cryptoApi) cryptoApi.lockNow();
+    location.replace('unlock.html' + (location.hash || ''));
+  }
+
+  function resetAutoLockTimer() {
+    if (autoLockTimer) clearTimeout(autoLockTimer);
+    const mins = Number(state.settings.autoLockMin);
+    if (!mins || mins <= 0) return;
+    autoLockTimer = setTimeout(() => {
+      lockApp();
+    }, mins * 60 * 1000);
+  }
+
+  function askDecryptPassword() {
+    return new Promise(resolve => {
+      decryptResolver = resolve;
+      document.getElementById('decrypt-gist-password').value = '';
+      openModal('modal-decrypt-gist');
+      setTimeout(() => document.getElementById('decrypt-gist-password').focus(), 60);
+    });
   }
 
   // ---------- Theme ----------
   function applyTheme() {
     const pref = state.settings.theme || 'system';
+    try { localStorage.setItem(THEME_HINT_KEY, pref); } catch (e) {}
     const isDark = pref === 'dark' ||
       (pref === 'system' && window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches);
     document.documentElement.setAttribute('data-theme', isDark ? 'dark' : 'light');
@@ -307,6 +368,10 @@
     if (id === 'modal-confirm' && confirmResolver) {
       confirmResolver(false);
       confirmResolver = null;
+    }
+    if (id === 'modal-decrypt-gist' && decryptResolver) {
+      decryptResolver(null);
+      decryptResolver = null;
     }
   }
 
@@ -1287,6 +1352,8 @@
     document.getElementById('sync-token-input').value = syncCfg.token || '';
     document.getElementById('sync-gist-input').value = syncCfg.gistId || '';
     document.getElementById('setting-autosync').checked = Boolean(syncCfg.autoSync);
+    document.getElementById('setting-encrypt-sync').checked = syncCfg.encryptSync !== false;
+    document.getElementById('setting-autolock').value = String(state.settings.autoLockMin ?? 15);
     updateNotifStatus();
     updateSyncUI();
   }
@@ -1343,7 +1410,10 @@
     isSyncing = true;
     updateSyncUI();
     try {
-      const payload = JSON.stringify(state, null, 2);
+      const dataToStore = (syncCfg.encryptSync !== false && cryptoApi && cryptoApi.isUnlocked())
+        ? await cryptoApi.encryptForPortableSync(state)
+        : state;
+      const payload = JSON.stringify(dataToStore, null, 2);
       const headers = {
         'Accept': 'application/vnd.github+json',
         'Authorization': `Bearer ${token}`,
@@ -1411,7 +1481,25 @@
       const data = await res.json();
       const file = data.files && data.files[GIST_FILENAME];
       if (!file || !file.content) throw new Error(`File "${GIST_FILENAME}" not found in this gist.`);
-      const remoteState = normalizeState(JSON.parse(file.content));
+      let parsedRemote = JSON.parse(file.content);
+      if (cryptoApi && cryptoApi.isEncryptedEnvelope(parsedRemote)) {
+        let decrypted = await cryptoApi.decryptPortableAuto(parsedRemote);
+        if (!decrypted) {
+          isSyncing = false;
+          updateSyncUI();
+          const pwd = await askDecryptPassword();
+          if (!pwd) return;
+          isSyncing = true;
+          updateSyncUI();
+          try {
+            decrypted = await cryptoApi.decryptPortableWithPassword(parsedRemote, pwd);
+          } catch (decErr) {
+            throw new Error('Wrong password for this encrypted backup.');
+          }
+        }
+        parsedRemote = decrypted;
+      }
+      const remoteState = normalizeState(parsedRemote);
       isSyncing = false;
 
       const ok = await confirmDialog({
@@ -1591,6 +1679,8 @@
       switchView('today');
     });
     document.getElementById('topbar-sync-btn').addEventListener('click', () => switchView('settings'));
+    document.getElementById('lock-now-btn').addEventListener('click', lockApp);
+    document.getElementById('settings-lock-btn').addEventListener('click', lockApp);
     document.getElementById('theme-toggle-btn').addEventListener('click', toggleThemeQuick);
 
     // Date navigation
@@ -1834,6 +1924,41 @@
       syncCfg.autoSync = e.target.checked;
       saveSyncConfig();
     });
+    document.getElementById('setting-encrypt-sync').addEventListener('change', e => {
+      syncCfg.encryptSync = e.target.checked;
+      saveSyncConfig();
+    });
+    document.getElementById('setting-autolock').addEventListener('change', e => {
+      state.settings.autoLockMin = Number(e.target.value);
+      saveState();
+      resetAutoLockTimer();
+    });
+    document.getElementById('change-password-form').addEventListener('submit', async e => {
+      e.preventDefault();
+      const cur = document.getElementById('cp-current').value;
+      const nw = document.getElementById('cp-new').value;
+      const cf = document.getElementById('cp-confirm').value;
+      if (nw !== cf) {
+        toast('New passwords do not match.', 'error');
+        return;
+      }
+      try {
+        await saveQueue;
+        await cryptoApi.changePassword(cur, nw);
+        document.getElementById('change-password-form').reset();
+        toast('Password updated and local data re-encrypted!', 'success');
+      } catch (err) {
+        toast(err.message || 'Could not change password.', 'error');
+      }
+    });
+    document.getElementById('decrypt-gist-form').addEventListener('submit', e => {
+      e.preventDefault();
+      const val = document.getElementById('decrypt-gist-password').value;
+      const fn = decryptResolver;
+      decryptResolver = null;
+      document.getElementById('modal-decrypt-gist').classList.add('hidden');
+      if (fn) fn(val);
+    });
     document.getElementById('sync-save-push-btn').addEventListener('click', () => pushToGitHub({ silent: false }));
     document.getElementById('sync-pull-btn').addEventListener('click', pullFromGitHub);
     document.getElementById('sync-disconnect-btn').addEventListener('click', async () => {
@@ -2049,6 +2174,11 @@
       }
     });
 
+    // Clear activity-based auto-lock timer on interaction
+    ['click', 'keydown', 'input', 'touchstart'].forEach(evt => {
+      document.addEventListener(evt, resetAutoLockTimer, { passive: true });
+    });
+
     // System theme change listener
     if (window.matchMedia) {
       window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => {
@@ -2058,7 +2188,15 @@
   }
 
   // ---------- Init ----------
-  function init() {
+  async function init() {
+    if (cryptoApi && !cryptoApi.isUnlocked()) {
+      location.replace('unlock.html' + (location.hash || ''));
+      return;
+    }
+
+    state = await loadStateAsync();
+    syncCfg = await loadSyncConfigAsync();
+
     applyTheme();
     document.getElementById('task-category-select').value = state.settings.defaultCategory || 'Work';
     const defDur = state.settings.defaultDuration || 60;
@@ -2070,6 +2208,7 @@
     bindEvents();
     updateSyncUI();
     startTimerLoop();
+    resetAutoLockTimer();
 
     const hash = location.hash.replace('#', '');
     if (['today', 'history', 'insights', 'settings'].includes(hash)) {
