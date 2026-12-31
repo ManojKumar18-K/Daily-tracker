@@ -1,0 +1,743 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Daylog — Daily Task &amp; Time Tracker</title>
+  <meta name="description" content="Personal daily task tracker with planned time, time extensions, live timer, end-of-day reflections, and full GitHub-ready history." />
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='8' fill='%234f46e5'/><path d='M9 16.5l4.5 4.5L23 11' stroke='white' stroke-width='3' stroke-linecap='round' stroke-linejoin='round' fill='none'/></svg>" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Top Header -->
+    <header class="topbar">
+      <div class="topbar-inner">
+        <a href="#today" class="brand" id="brand-link" aria-label="Daylog Home">
+          <span class="brand-mark" aria-hidden="true">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+              <polyline points="20 6 9 17 4 12"></polyline>
+            </svg>
+          </span>
+          <span class="brand-text">Daylog</span>
+        </a>
+
+        <nav class="nav-desktop" aria-label="Primary navigation">
+          <button class="nav-btn active" data-view="today" type="button">
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15 15"/></svg>
+            <span>Today</span>
+          </button>
+          <button class="nav-btn" data-view="history" type="button">
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
+            <span>History</span>
+          </button>
+          <button class="nav-btn" data-view="insights" type="button">
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg>
+            <span>Insights</span>
+          </button>
+          <button class="nav-btn" data-view="settings" type="button">
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.604.852.997 1.51 1H21a2 2 0 1 1 0 4h-.09c-.658.003-1.25.396-1.51 1z"/></svg>
+            <span>Settings</span>
+          </button>
+        </nav>
+
+        <div class="topbar-actions">
+          <button class="sync-pill" id="topbar-sync-btn" type="button" title="Sync status — click to open Settings">
+            <span class="sync-dot" id="topbar-sync-dot"></span>
+            <span class="sync-label" id="topbar-sync-label">Local</span>
+          </button>
+          <button class="icon-btn" id="theme-toggle-btn" type="button" aria-label="Toggle theme" title="Toggle light/dark mode">
+            <svg class="icon-sun" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="5"/><line x1="12" y1="1" x2="12" y2="3"/><line x1="12" y1="21" x2="12" y2="23"/><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"/><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"/><line x1="1" y1="12" x2="3" y2="12"/><line x1="21" y1="12" x2="23" y2="12"/><line x1="4.22" y1="19.78" x2="5.64" y2="18.36"/><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"/></svg>
+            <svg class="icon-moon" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
+          </button>
+        </div>
+      </div>
+    </header>
+
+    <!-- Active Timer Bar -->
+    <div class="active-timer-bar hidden" id="active-timer-bar" role="region" aria-label="Active task timer">
+      <div class="active-timer-inner">
+        <div class="active-timer-info">
+          <span class="pulse-dot" id="timer-bar-dot"></span>
+          <span class="active-timer-title" id="timer-bar-title">Task</span>
+          <span class="active-timer-date" id="timer-bar-date"></span>
+        </div>
+        <div class="active-timer-controls">
+          <span class="timer-clock" id="timer-bar-clock">00:00</span>
+          <button class="btn btn-sm btn-ghost-light" id="timer-bar-toggle" type="button">Pause</button>
+          <button class="btn btn-sm btn-amber" id="timer-bar-extend" type="button">+15m</button>
+          <button class="btn btn-sm btn-emerald" id="timer-bar-done" type="button">Done</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Main Content -->
+    <main class="main-content">
+      <!-- ==================== TODAY VIEW ==================== -->
+      <section class="view active" id="view-today" aria-label="Today's tasks">
+        <div class="page-header">
+          <div class="date-nav">
+            <button class="icon-btn bordered" id="prev-day-btn" type="button" aria-label="Previous day" title="Previous day">
+              <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"/></svg>
+            </button>
+            <label class="date-display" for="date-picker" title="Jump to any date">
+              <span class="date-weekday" id="date-weekday">Today</span>
+              <span class="date-full" id="date-full">—</span>
+              <input type="date" id="date-picker" class="date-picker-native" aria-label="Choose date" />
+            </label>
+            <button class="icon-btn bordered" id="next-day-btn" type="button" aria-label="Next day" title="Next day">
+              <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"/></svg>
+            </button>
+            <button class="btn btn-sm btn-secondary hidden" id="jump-today-btn" type="button">Today</button>
+          </div>
+
+          <div class="header-actions">
+            <button class="btn btn-secondary btn-sm" id="open-templates-btn" type="button">
+              <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/></svg>
+              <span>Templates</span>
+            </button>
+            <button class="btn btn-secondary btn-sm" id="rollover-btn" type="button" title="Move unfinished tasks to tomorrow">
+              <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="17 1 21 5 17 9"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/></svg>
+              <span>Roll over</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- Daily Summary Metrics -->
+        <div class="stats-grid">
+          <div class="stat-card">
+            <div class="stat-label">Planned Time</div>
+            <div class="stat-value" id="stat-planned">0m</div>
+            <div class="stat-sub" id="stat-task-count">0 tasks</div>
+          </div>
+          <div class="stat-card stat-amber">
+            <div class="stat-label">Extended Time</div>
+            <div class="stat-value" id="stat-extended">+0m</div>
+            <div class="stat-sub" id="stat-extend-count">0 extensions</div>
+          </div>
+          <div class="stat-card stat-emerald">
+            <div class="stat-label">Completed Time</div>
+            <div class="stat-value" id="stat-completed">0m</div>
+            <div class="stat-sub" id="stat-total-budget">of 0m total</div>
+          </div>
+          <div class="stat-card">
+            <div class="stat-label">Completion</div>
+            <div class="stat-value"><span id="stat-pct">0%</span></div>
+            <div class="progress-track">
+              <div class="progress-fill" id="stat-progress-bar" style="width: 0%"></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Quick Add Task -->
+        <form class="card add-task-card" id="add-task-form" autocomplete="off">
+          <div class="add-task-row">
+            <input
+              type="text"
+              id="task-title-input"
+              class="input input-title"
+              placeholder="What do you want to finish today?"
+              maxlength="160"
+              required
+            />
+            <button class="btn btn-primary" type="submit">
+              <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+              <span>Add Task</span>
+            </button>
+          </div>
+          <div class="add-task-meta">
+            <div class="duration-presets" role="group" aria-label="Planned duration presets">
+              <span class="meta-label">Time:</span>
+              <button type="button" class="chip" data-duration="15">15m</button>
+              <button type="button" class="chip" data-duration="30">30m</button>
+              <button type="button" class="chip active" data-duration="60">1h</button>
+              <button type="button" class="chip" data-duration="90">1.5h</button>
+              <button type="button" class="chip" data-duration="120">2h</button>
+              <div class="custom-duration">
+                <input type="number" id="task-duration-input" min="5" max="720" step="5" value="60" aria-label="Custom duration value" />
+                <select id="task-duration-unit" aria-label="Duration unit">
+                  <option value="min" selected>min</option>
+                  <option value="hr">hr</option>
+                </select>
+              </div>
+            </div>
+
+            <div class="meta-selects">
+              <select id="task-category-select" class="select-sm" aria-label="Task category">
+                <option value="Work">Work</option>
+                <option value="Study">Study</option>
+                <option value="Personal">Personal</option>
+                <option value="Health">Health</option>
+                <option value="Creative">Creative</option>
+                <option value="Admin">Admin</option>
+              </select>
+              <select id="task-priority-select" class="select-sm" aria-label="Task priority">
+                <option value="medium" selected>Medium</option>
+                <option value="high">High priority</option>
+                <option value="low">Low</option>
+              </select>
+            </div>
+          </div>
+        </form>
+
+        <!-- Task Filter Bar -->
+        <div class="list-toolbar">
+          <div class="filter-pills" role="tablist" aria-label="Filter tasks">
+            <button class="pill active" data-filter="all" type="button">All <span class="pill-count" id="count-all">0</span></button>
+            <button class="pill" data-filter="active" type="button">Active <span class="pill-count" id="count-active">0</span></button>
+            <button class="pill" data-filter="done" type="button">Done <span class="pill-count" id="count-done">0</span></button>
+            <button class="pill" data-filter="deferred" type="button">Moved <span class="pill-count" id="count-deferred">0</span></button>
+          </div>
+          <div class="toolbar-hint" id="remaining-summary"></div>
+        </div>
+
+        <!-- Task List -->
+        <div class="task-list" id="task-list"></div>
+
+        <!-- End-of-Day Reflection -->
+        <div class="card reflection-card" id="reflection-card">
+          <div class="reflection-header">
+            <div>
+              <h2 class="section-title">End-of-Day Reflection</h2>
+              <p class="section-sub">Write a quick note on how the day went — saved to your permanent log.</p>
+            </div>
+            <span class="save-badge" id="reflection-save-status">Saved</span>
+          </div>
+
+          <div class="mood-row" role="group" aria-label="How did your day feel?">
+            <span class="meta-label">Mood:</span>
+            <button type="button" class="mood-btn" data-mood="great" title="Great"><span>😄</span><span>Great</span></button>
+            <button type="button" class="mood-btn" data-mood="good" title="Good"><span>🙂</span><span>Good</span></button>
+            <button type="button" class="mood-btn" data-mood="okay" title="Okay"><span>😐</span><span>Okay</span></button>
+            <button type="button" class="mood-btn" data-mood="low" title="Low"><span>😔</span><span>Low</span></button>
+            <button type="button" class="mood-btn" data-mood="rough" title="Rough"><span>😫</span><span>Rough</span></button>
+          </div>
+
+          <div class="field">
+            <label for="reflection-text" class="sr-only">How did your day go?</label>
+            <textarea
+              id="reflection-text"
+              class="textarea"
+              rows="3"
+              placeholder="How did your day go? What worked well, what took longer than expected, and how do you feel about it?"
+            ></textarea>
+          </div>
+
+          <div class="reflection-extras">
+            <div class="field">
+              <label for="reflection-win" class="field-label">Key win</label>
+              <input type="text" id="reflection-win" class="input" placeholder="One thing you're proud of today" />
+            </div>
+            <div class="field">
+              <label for="reflection-tomorrow" class="field-label">Tomorrow's top focus</label>
+              <input type="text" id="reflection-tomorrow" class="input" placeholder="First priority for tomorrow" />
+            </div>
+          </div>
+
+          <div class="reflection-footer">
+            <button class="btn btn-ghost btn-sm" id="copy-day-md-btn" type="button">
+              <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+              <span>Copy day summary</span>
+            </button>
+            <span class="reflection-tip">Auto-saves as you type</span>
+          </div>
+        </div>
+      </section>
+
+      <!-- ==================== HISTORY VIEW ==================== -->
+      <section class="view" id="view-history" aria-label="History and track record">
+        <div class="page-header">
+          <div>
+            <h1 class="page-title">History &amp; Track Record</h1>
+            <p class="page-sub" id="history-subtitle">Every logged day, task extension, and reflection in one place.</p>
+          </div>
+          <div class="history-filters">
+            <input type="search" id="history-search" class="input input-sm" placeholder="Search tasks or notes..." />
+            <select id="history-mood-filter" class="select-sm" aria-label="Filter by mood">
+              <option value="all">All moods</option>
+              <option value="great">😄 Great</option>
+              <option value="good">🙂 Good</option>
+              <option value="okay">😐 Okay</option>
+              <option value="low">😔 Low</option>
+              <option value="rough">😫 Rough</option>
+            </select>
+            <select id="history-category-filter" class="select-sm" aria-label="Filter by category">
+              <option value="all">All categories</option>
+              <option value="Work">Work</option>
+              <option value="Study">Study</option>
+              <option value="Personal">Personal</option>
+              <option value="Health">Health</option>
+              <option value="Creative">Creative</option>
+              <option value="Admin">Admin</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="history-layout">
+          <!-- Calendar Card -->
+          <div class="card calendar-card">
+            <div class="calendar-header">
+              <button class="icon-btn bordered" id="cal-prev-btn" type="button" aria-label="Previous month">
+                <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"/></svg>
+              </button>
+              <h2 class="calendar-month" id="cal-month-label">Month Year</h2>
+              <button class="icon-btn bordered" id="cal-next-btn" type="button" aria-label="Next month">
+                <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"/></svg>
+              </button>
+            </div>
+            <div class="calendar-weekdays">
+              <span>Sun</span><span>Mon</span><span>Tue</span><span>Wed</span><span>Thu</span><span>Fri</span><span>Sat</span>
+            </div>
+            <div class="calendar-grid" id="calendar-grid"></div>
+            <div class="calendar-legend">
+              <span><i class="legend-dot level-high"></i> ≥80% done</span>
+              <span><i class="legend-dot level-mid"></i> 40–79%</span>
+              <span><i class="legend-dot level-low"></i> &lt;40% / note</span>
+              <span><i class="legend-dot level-none"></i> Empty</span>
+            </div>
+          </div>
+
+          <!-- Selected Day Detail -->
+          <div class="card history-detail-card" id="history-day-detail"></div>
+        </div>
+
+        <!-- Journal Feed -->
+        <div class="feed-section">
+          <div class="feed-header">
+            <h2 class="section-title">Journal Timeline</h2>
+            <span class="section-sub" id="feed-count">0 days</span>
+          </div>
+          <div class="history-feed" id="history-feed"></div>
+        </div>
+      </section>
+
+      <!-- ==================== INSIGHTS VIEW ==================== -->
+      <section class="view" id="view-insights" aria-label="Insights and statistics">
+        <div class="page-header">
+          <div>
+            <h1 class="page-title">Insights</h1>
+            <p class="page-sub">Spot patterns in your focus, time estimates, and daily mood.</p>
+          </div>
+          <div class="filter-pills" id="insights-range-pills" role="group" aria-label="Insights date range">
+            <button class="pill" data-range="7" type="button">7 days</button>
+            <button class="pill active" data-range="30" type="button">30 days</button>
+            <button class="pill" data-range="all" type="button">All time</button>
+          </div>
+        </div>
+
+        <div class="insights-kpi-grid" id="insights-kpis"></div>
+
+        <div class="insights-charts-grid">
+          <div class="card chart-card span-2">
+            <div class="chart-header">
+              <div>
+                <h2 class="section-title">Planned vs. Extended Hours</h2>
+                <p class="section-sub">Base planned time plus extensions added each day</p>
+              </div>
+              <div class="chart-legend">
+                <span><i class="legend-swatch swatch-planned"></i> Planned</span>
+                <span><i class="legend-swatch swatch-extended"></i> Extended</span>
+              </div>
+            </div>
+            <div class="chart-container" id="chart-daily-hours"></div>
+          </div>
+
+          <div class="card chart-card span-2">
+            <div class="chart-header">
+              <div>
+                <h2 class="section-title">12-Week Consistency Heatmap</h2>
+                <p class="section-sub">Darker squares mean higher task completion</p>
+              </div>
+            </div>
+            <div class="heatmap-wrapper" id="chart-heatmap"></div>
+          </div>
+
+          <div class="card chart-card">
+            <h2 class="section-title">Time by Category</h2>
+            <p class="section-sub">Total budgeted hours (planned + extended)</p>
+            <div class="bar-list" id="chart-categories"></div>
+          </div>
+
+          <div class="card chart-card">
+            <h2 class="section-title">Why Time Got Extended</h2>
+            <p class="section-sub">Top reasons tasks ran past their original estimate</p>
+            <div class="bar-list" id="chart-reasons"></div>
+          </div>
+
+          <div class="card chart-card span-2">
+            <h2 class="section-title">Mood Distribution</h2>
+            <p class="section-sub">How your logged days felt across the selected range</p>
+            <div class="mood-dist" id="chart-moods"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ==================== SETTINGS VIEW ==================== -->
+      <section class="view" id="view-settings" aria-label="Settings and sync">
+        <div class="page-header">
+          <div>
+            <h1 class="page-title">Settings &amp; Sync</h1>
+            <p class="page-sub">Customize your workspace, sync across devices via GitHub, and back up your track record.</p>
+          </div>
+        </div>
+
+        <div class="settings-grid">
+          <!-- Preferences -->
+          <div class="card settings-card">
+            <h2 class="section-title">Preferences</h2>
+            <div class="setting-row">
+              <div>
+                <div class="setting-name">Appearance</div>
+                <div class="setting-desc">Choose light, dark, or match your device.</div>
+              </div>
+              <select id="setting-theme" class="select-sm">
+                <option value="system">System</option>
+                <option value="light">Light</option>
+                <option value="dark">Dark</option>
+              </select>
+            </div>
+            <div class="setting-row">
+              <div>
+                <div class="setting-name">Default task duration</div>
+                <div class="setting-desc">Pre-selected time block for new tasks.</div>
+              </div>
+              <select id="setting-default-duration" class="select-sm">
+                <option value="15">15 min</option>
+                <option value="30">30 min</option>
+                <option value="45">45 min</option>
+                <option value="60">1 hour</option>
+                <option value="90">1.5 hours</option>
+                <option value="120">2 hours</option>
+              </select>
+            </div>
+            <div class="setting-row">
+              <div>
+                <div class="setting-name">Default category</div>
+                <div class="setting-desc">Pre-selected category for quick entry.</div>
+              </div>
+              <select id="setting-default-category" class="select-sm">
+                <option value="Work">Work</option>
+                <option value="Study">Study</option>
+                <option value="Personal">Personal</option>
+                <option value="Health">Health</option>
+                <option value="Creative">Creative</option>
+                <option value="Admin">Admin</option>
+              </select>
+            </div>
+            <div class="setting-row">
+              <div>
+                <div class="setting-name">Timer sound chime</div>
+                <div class="setting-desc">Play a gentle chime when a task timer hits zero.</div>
+              </div>
+              <label class="switch">
+                <input type="checkbox" id="setting-sound" />
+                <span class="slider"></span>
+              </label>
+            </div>
+            <div class="setting-row">
+              <div>
+                <div class="setting-name">Browser notifications</div>
+                <div class="setting-desc" id="notif-status-text">Get notified even when switching tabs.</div>
+              </div>
+              <button class="btn btn-secondary btn-sm" id="enable-notif-btn" type="button">Enable</button>
+            </div>
+          </div>
+
+          <!-- GitHub Sync -->
+          <div class="card settings-card">
+            <div class="settings-card-head">
+              <div>
+                <h2 class="section-title">GitHub Sync (Private Gist)</h2>
+                <p class="section-sub">Keep all days synced across your phone &amp; laptop using your own GitHub account.</p>
+              </div>
+              <span class="status-badge" id="sync-status-badge">Not connected</span>
+            </div>
+
+            <div class="info-box">
+              <strong>Quick setup (takes 1 minute):</strong>
+              <ol>
+                <li>Go to GitHub → Settings → Developer settings → Tokens (classic) → Generate new token.</li>
+                <li>Enable <strong>only</strong> the <code>gist</code> scope, copy the token, and paste it below.</li>
+                <li>Leave <em>Gist ID</em> blank on your first push — Daylog creates a private gist automatically.</li>
+              </ol>
+              <span class="info-note">Your token is stored strictly in this browser's local storage and is never sent anywhere except <code>api.github.com</code>.</span>
+            </div>
+
+            <div class="field">
+              <label class="field-label" for="sync-token-input">GitHub Personal Access Token</label>
+              <div class="input-with-btn">
+                <input type="password" id="sync-token-input" class="input" placeholder="ghp_..." autocomplete="off" />
+                <button class="btn btn-secondary btn-sm" id="toggle-token-btn" type="button">Show</button>
+              </div>
+            </div>
+
+            <div class="field">
+              <label class="field-label" for="sync-gist-input">Private Gist ID <span class="muted">(optional — auto-created on first push)</span></label>
+              <input type="text" id="sync-gist-input" class="input" placeholder="e.g. a1b2c3d4e5f6..." autocomplete="off" />
+            </div>
+
+            <div class="setting-row compact">
+              <div>
+                <div class="setting-name">Auto-sync on changes</div>
+                <div class="setting-desc">Automatically save to your private gist a few seconds after edits.</div>
+              </div>
+              <label class="switch">
+                <input type="checkbox" id="setting-autosync" />
+                <span class="slider"></span>
+              </label>
+            </div>
+
+            <div class="btn-row">
+              <button class="btn btn-primary btn-sm" id="sync-save-push-btn" type="button">Push to GitHub</button>
+              <button class="btn btn-secondary btn-sm" id="sync-pull-btn" type="button">Pull from GitHub</button>
+              <button class="btn btn-ghost btn-sm" id="sync-disconnect-btn" type="button">Disconnect</button>
+            </div>
+            <div class="sync-meta" id="sync-last-text">Last synced: never</div>
+          </div>
+
+          <!-- Backup & Export -->
+          <div class="card settings-card span-2">
+            <h2 class="section-title">Backup &amp; Export</h2>
+            <p class="section-sub">Your track record belongs to you. Export any time as JSON, CSV, or Markdown.</p>
+            <div class="export-grid">
+              <button class="export-tile" id="export-json-btn" type="button">
+                <strong>Download JSON Backup</strong>
+                <span>Full snapshot of every day, task, extension, and template.</span>
+              </button>
+              <label class="export-tile file-tile" for="import-json-input">
+                <strong>Restore / Merge JSON</strong>
+                <span>Import a backup file from another device.</span>
+                <input type="file" id="import-json-input" accept="application/json,.json" hidden />
+              </label>
+              <button class="export-tile" id="export-csv-btn" type="button">
+                <strong>Export CSV Spreadsheet</strong>
+                <span>Every task with date, planned, extended, status, and mood.</span>
+              </button>
+              <button class="export-tile" id="export-md-btn" type="button">
+                <strong>Export Markdown Journal</strong>
+                <span>Readable log of all days — great for committing to GitHub.</span>
+              </button>
+            </div>
+
+            <div class="danger-row">
+              <button class="btn btn-secondary btn-sm" id="load-demo-btn" type="button">Load sample days (preview)</button>
+              <button class="btn btn-danger-outline btn-sm" id="clear-data-btn" type="button">Clear all data</button>
+            </div>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <!-- Mobile Bottom Nav -->
+    <nav class="nav-mobile" aria-label="Mobile navigation">
+      <button class="nav-mob-btn active" data-view="today" type="button">
+        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15 15"/></svg>
+        <span>Today</span>
+      </button>
+      <button class="nav-mob-btn" data-view="history" type="button">
+        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
+        <span>History</span>
+      </button>
+      <button class="nav-mob-btn" data-view="insights" type="button">
+        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg>
+        <span>Insights</span>
+      </button>
+      <button class="nav-mob-btn" data-view="settings" type="button">
+        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.604.852.997 1.51 1H21a2 2 0 1 1 0 4h-.09c-.658.003-1.25.396-1.51 1z"/></svg>
+        <span>Settings</span>
+      </button>
+    </nav>
+  </div>
+
+  <!-- ==================== MODALS ==================== -->
+
+  <!-- Extend Time Modal -->
+  <div class="modal-backdrop hidden" id="modal-extend" role="dialog" aria-modal="true" aria-labelledby="modal-extend-title">
+    <div class="modal">
+      <div class="modal-header">
+        <div>
+          <h3 id="modal-extend-title">Extend Time</h3>
+          <p class="modal-sub" id="extend-task-name"></p>
+        </div>
+        <button class="icon-btn" data-close-modal="modal-extend" type="button" aria-label="Close">×</button>
+      </div>
+      <div class="modal-body">
+        <div class="extend-preview" id="extend-preview"></div>
+        <div class="field">
+          <span class="field-label">Add extra time</span>
+          <div class="extend-chips">
+            <button type="button" class="chip active" data-ext="15">+15m</button>
+            <button type="button" class="chip" data-ext="30">+30m</button>
+            <button type="button" class="chip" data-ext="45">+45m</button>
+            <button type="button" class="chip" data-ext="60">+1h</button>
+            <button type="button" class="chip" data-ext="120">+2h</button>
+          </div>
+          <div class="custom-extend-row">
+            <label for="extend-custom-min" class="meta-label">Custom minutes:</label>
+            <input type="number" id="extend-custom-min" class="input input-sm" min="1" max="480" value="15" />
+          </div>
+        </div>
+        <div class="field">
+          <span class="field-label">Why did it need more time? <span class="muted">(optional)</span></span>
+          <div class="reason-chips">
+            <button type="button" class="chip" data-reason="Underestimated">Underestimated</button>
+            <button type="button" class="chip" data-reason="Got blocked">Got blocked</button>
+            <button type="button" class="chip" data-reason="Scope grew">Scope grew</button>
+            <button type="button" class="chip" data-reason="Interruption">Interruption</button>
+            <button type="button" class="chip" data-reason="Deep focus">Deep focus</button>
+          </div>
+          <input type="text" id="extend-note-input" class="input" placeholder="Short note (optional)..." maxlength="120" />
+        </div>
+        <div class="ext-history" id="extend-history-box"></div>
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-secondary" data-close-modal="modal-extend" type="button">Cancel</button>
+        <button class="btn btn-amber-solid" id="confirm-extend-btn" type="button">Add Time</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Edit Task Modal -->
+  <div class="modal-backdrop hidden" id="modal-edit-task" role="dialog" aria-modal="true" aria-labelledby="modal-edit-title">
+    <form class="modal" id="edit-task-form">
+      <div class="modal-header">
+        <h3 id="modal-edit-title">Edit Task</h3>
+        <button class="icon-btn" data-close-modal="modal-edit-task" type="button" aria-label="Close">×</button>
+      </div>
+      <div class="modal-body">
+        <div class="field">
+          <label class="field-label" for="edit-task-title">Task name</label>
+          <input type="text" id="edit-task-title" class="input" required maxlength="160" />
+        </div>
+        <div class="two-col">
+          <div class="field">
+            <label class="field-label" for="edit-task-planned">Original planned (minutes)</label>
+            <input type="number" id="edit-task-planned" class="input" min="5" max="720" step="5" required />
+          </div>
+          <div class="field">
+            <label class="field-label" for="edit-task-status">Status</label>
+            <select id="edit-task-status" class="input">
+              <option value="todo">To Do</option>
+              <option value="in_progress">In Progress</option>
+              <option value="done">Done</option>
+              <option value="deferred">Moved</option>
+            </select>
+          </div>
+        </div>
+        <div class="two-col">
+          <div class="field">
+            <label class="field-label" for="edit-task-category">Category</label>
+            <select id="edit-task-category" class="input">
+              <option value="Work">Work</option>
+              <option value="Study">Study</option>
+              <option value="Personal">Personal</option>
+              <option value="Health">Health</option>
+              <option value="Creative">Creative</option>
+              <option value="Admin">Admin</option>
+            </select>
+          </div>
+          <div class="field">
+            <label class="field-label" for="edit-task-priority">Priority</label>
+            <select id="edit-task-priority" class="input">
+              <option value="high">High</option>
+              <option value="medium">Medium</option>
+              <option value="low">Low</option>
+            </select>
+          </div>
+        </div>
+        <div class="field">
+          <label class="field-label" for="edit-task-notes">Notes <span class="muted">(optional)</span></label>
+          <textarea id="edit-task-notes" class="textarea" rows="2" placeholder="Sub-steps, links, or reminders..."></textarea>
+        </div>
+      </div>
+      <div class="modal-footer space-between">
+        <button class="btn btn-danger-outline btn-sm" id="delete-task-btn" type="button">Delete task</button>
+        <div class="btn-group">
+          <button class="btn btn-secondary" data-close-modal="modal-edit-task" type="button">Cancel</button>
+          <button class="btn btn-primary" type="submit">Save Changes</button>
+        </div>
+      </div>
+    </form>
+  </div>
+
+  <!-- Templates Modal -->
+  <div class="modal-backdrop hidden" id="modal-templates" role="dialog" aria-modal="true" aria-labelledby="modal-templates-title">
+    <div class="modal modal-lg">
+      <div class="modal-header">
+        <div>
+          <h3 id="modal-templates-title">Daily Routine Templates</h3>
+          <p class="modal-sub">Save tasks you do often and add them to any day in one click.</p>
+        </div>
+        <button class="icon-btn" data-close-modal="modal-templates" type="button" aria-label="Close">×</button>
+      </div>
+      <div class="modal-body">
+        <form class="template-add-form" id="add-template-form">
+          <input type="text" id="tpl-title-input" class="input" placeholder="e.g. Morning planning, Workout, Deep work..." required />
+          <input type="number" id="tpl-duration-input" class="input tpl-dur" min="5" max="480" step="5" value="30" aria-label="Minutes" />
+          <select id="tpl-category-select" class="select-sm" aria-label="Category">
+            <option value="Work">Work</option>
+            <option value="Study">Study</option>
+            <option value="Personal">Personal</option>
+            <option value="Health">Health</option>
+            <option value="Creative">Creative</option>
+            <option value="Admin">Admin</option>
+          </select>
+          <button class="btn btn-primary btn-sm" type="submit">Save</button>
+        </form>
+        <div class="template-list" id="template-list"></div>
+      </div>
+      <div class="modal-footer space-between">
+        <button class="btn btn-secondary btn-sm" id="add-all-templates-btn" type="button">Add all to this day</button>
+        <button class="btn btn-primary" data-close-modal="modal-templates" type="button">Done</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Time's Up Modal -->
+  <div class="modal-backdrop hidden" id="modal-time-up" role="dialog" aria-modal="true" aria-labelledby="modal-time-up-title">
+    <div class="modal modal-sm">
+      <div class="modal-header">
+        <h3 id="modal-time-up-title">Time's up!</h3>
+        <button class="icon-btn" data-close-modal="modal-time-up" type="button" aria-label="Close">×</button>
+      </div>
+      <div class="modal-body">
+        <p class="time-up-task" id="time-up-task-name"></p>
+        <p class="modal-sub">You reached the planned time for this task. Did you finish it, or do you need a bit more time?</p>
+        <div class="time-up-actions">
+          <button class="btn btn-emerald" id="time-up-done-btn" type="button">Mark as Done</button>
+          <div class="extend-quick-row">
+            <button class="btn btn-amber-outline" data-tu-ext="15" type="button">+15m</button>
+            <button class="btn btn-amber-outline" data-tu-ext="30" type="button">+30m</button>
+            <button class="btn btn-amber-outline" data-tu-ext="60" type="button">+1h</button>
+          </div>
+          <button class="btn btn-ghost btn-sm" data-close-modal="modal-time-up" type="button">Keep timer running</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Confirm Modal -->
+  <div class="modal-backdrop hidden" id="modal-confirm" role="dialog" aria-modal="true" aria-labelledby="confirm-title">
+    <div class="modal modal-sm">
+      <div class="modal-header">
+        <h3 id="confirm-title">Confirm</h3>
+      </div>
+      <div class="modal-body">
+        <p id="confirm-message" class="modal-sub"></p>
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-secondary" id="confirm-cancel-btn" type="button">Cancel</button>
+        <button class="btn btn-primary" id="confirm-ok-btn" type="button">Confirm</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast Stack -->
+  <div class="toast-container" id="toast-container" aria-live="polite" aria-atomic="true"></div>
+
+  <script src="app.js"></script>
+</body>
+</html>
