@@ -4,11 +4,8 @@
 (function () {
   'use strict';
 
-  const STORAGE_KEY = 'daylog_v1';
-  const SYNC_KEY = 'daylog_sync_v1';
   const THEME_HINT_KEY = 'daylog_theme_hint';
-  const GIST_FILENAME = 'daylog-data.json';
-  const cryptoApi = window.DaylogCrypto;
+  const fb = window.DaylogFirebase;
 
   const MOODS = {
     great: { emoji: '😄', label: 'Great' },
@@ -29,8 +26,7 @@
         theme: 'system',
         defaultDuration: 60,
         defaultCategory: 'Work',
-        sound: true,
-        autoLockMin: 15
+        sound: true
       },
       templates: [
         { id: uid(), title: 'Morning planning & priorities', durationMin: 15, category: 'Admin' },
@@ -42,19 +38,8 @@
     };
   }
 
-  function defaultSyncConfig() {
-    return {
-      token: '',
-      gistId: '',
-      autoSync: false,
-      encryptSync: true,
-      lastSyncedAt: null
-    };
-  }
-
-  // ---------- Runtime State ----------
+  // ---------- Runtime State (RAM only — cloud Firestore is source of truth) ----------
   let state = defaultState();
-  let syncCfg = defaultSyncConfig();
   let activeView = 'today';
   let currentDate = todayKey();
   let taskFilter = 'all';
@@ -69,12 +54,13 @@
   let selectedExtReason = '';
   let timerInterval = null;
   let reflectionSaveTimer = null;
-  let autoSyncTimer = null;
-  let autoLockTimer = null;
   let confirmResolver = null;
-  let decryptResolver = null;
   let isSyncing = false;
-  let saveQueue = Promise.resolve();
+  let syncErrorMsg = '';
+  let lastSavedDays = new Map();
+  let lastSavedMeta = '';
+  let cloudReady = false;
+  let pendingWrites = 0;
 
   // ---------- Utilities ----------
   function uid() {
@@ -210,22 +196,7 @@
     return day.tasks.find(t => t.id === taskId) || null;
   }
 
-  // ---------- Persistence (AES-256-GCM Encrypted) ----------
-  async function loadStateAsync() {
-    try {
-      const raw = localStorage.getItem(STORAGE_KEY);
-      if (!raw) return defaultState();
-      let parsed = JSON.parse(raw);
-      if (cryptoApi && cryptoApi.isEncryptedEnvelope(parsed)) {
-        parsed = await cryptoApi.decryptJSON(parsed);
-      }
-      return normalizeState(parsed);
-    } catch (e) {
-      toast('Could not decrypt local data. You may need to re-unlock.', 'error');
-      return defaultState();
-    }
-  }
-
+  // ---------- Cloud-Only Persistence (Firebase Firestore) ----------
   function normalizeState(parsed) {
     const base = defaultState();
     if (!parsed || typeof parsed !== 'object') return base;
@@ -238,80 +209,78 @@
     };
   }
 
+  function snapshotMetaObj() {
+    return {
+      settings: state.settings,
+      templates: state.templates,
+      updatedAt: state.updatedAt
+    };
+  }
+
+  function recordSavedSnapshots() {
+    lastSavedDays = new Map();
+    Object.entries(state.days || {}).forEach(([k, day]) => {
+      lastSavedDays.set(k, JSON.stringify(day));
+    });
+    lastSavedMeta = JSON.stringify({ settings: state.settings, templates: state.templates });
+  }
+
+  function trackCloudWrite(promise) {
+    pendingWrites++;
+    isSyncing = true;
+    syncErrorMsg = '';
+    updateSyncUI();
+    return promise
+      .catch(err => {
+        syncErrorMsg = err && err.message ? err.message : 'Sync failed';
+        toast(`Cloud save failed: ${syncErrorMsg}`, 'error');
+      })
+      .finally(() => {
+        pendingWrites = Math.max(0, pendingWrites - 1);
+        isSyncing = pendingWrites > 0;
+        updateSyncUI();
+      });
+  }
+
   function saveState(opts = {}) {
     state.updatedAt = new Date().toISOString();
-    const snapshot = JSON.parse(JSON.stringify(state));
-    saveQueue = saveQueue.then(async () => {
-      try {
-        if (cryptoApi && cryptoApi.isUnlocked()) {
-          const enc = await cryptoApi.encryptJSON(snapshot);
-          localStorage.setItem(STORAGE_KEY, JSON.stringify(enc));
-        } else {
-          localStorage.setItem(STORAGE_KEY, JSON.stringify(snapshot));
-        }
-      } catch (e) {
-        toast('Could not save locally (storage may be full). Export a backup!', 'error');
+    if (opts.skipSync || !cloudReady || !fb || !fb.getUser()) return;
+
+    // Diff changed/added days
+    const currentKeys = new Set(Object.keys(state.days || {}));
+    currentKeys.forEach(key => {
+      const json = JSON.stringify(state.days[key]);
+      if (lastSavedDays.get(key) !== json) {
+        lastSavedDays.set(key, json);
+        const payload = JSON.parse(json);
+        trackCloudWrite(fb.saveDay(key, payload));
       }
     });
-    if (!opts.skipSync && syncCfg.autoSync && syncCfg.token && syncCfg.gistId) {
-      scheduleAutoSync();
+
+    // Diff deleted days
+    Array.from(lastSavedDays.keys()).forEach(key => {
+      if (!currentKeys.has(key)) {
+        lastSavedDays.delete(key);
+        trackCloudWrite(fb.deleteDay(key));
+      }
+    });
+
+    // Diff meta (settings + templates)
+    const metaJson = JSON.stringify({ settings: state.settings, templates: state.templates });
+    if (metaJson !== lastSavedMeta) {
+      lastSavedMeta = metaJson;
+      trackCloudWrite(fb.saveMeta(JSON.parse(JSON.stringify(snapshotMetaObj()))));
     }
   }
 
-  async function loadSyncConfigAsync() {
-    try {
-      const raw = localStorage.getItem(SYNC_KEY);
-      if (!raw) return defaultSyncConfig();
-      let parsed = JSON.parse(raw);
-      if (cryptoApi && cryptoApi.isEncryptedEnvelope(parsed)) {
-        parsed = await cryptoApi.decryptJSON(parsed);
-      }
-      return Object.assign(defaultSyncConfig(), parsed);
-    } catch (e) {
-      return defaultSyncConfig();
-    }
-  }
-
-  function saveSyncConfig() {
-    const snapshot = Object.assign({}, syncCfg);
-    saveQueue = saveQueue.then(async () => {
-      try {
-        if (cryptoApi && cryptoApi.isUnlocked()) {
-          const enc = await cryptoApi.encryptJSON(snapshot);
-          localStorage.setItem(SYNC_KEY, JSON.stringify(enc));
-        } else {
-          localStorage.setItem(SYNC_KEY, JSON.stringify(snapshot));
-        }
-      } catch (e) {
-        // ignore
-      }
-    });
-    updateSyncUI();
-  }
-
-  function lockApp() {
+  async function signOutApp() {
     if (timerInterval) clearInterval(timerInterval);
-    if (autoLockTimer) clearTimeout(autoLockTimer);
-    if (cryptoApi) cryptoApi.lockNow();
-    location.replace('unlock.html' + (location.hash || ''));
-  }
-
-  function resetAutoLockTimer() {
-    if (autoLockTimer) clearTimeout(autoLockTimer);
-    const mins = Number(state.settings.autoLockMin);
-    if (!mins || mins <= 0) return;
-    autoLockTimer = setTimeout(() => {
-      lockApp();
-    }, mins * 60 * 1000);
-  }
-
-  function askDecryptPassword() {
-    return new Promise(resolve => {
-      decryptResolver = resolve;
-      document.getElementById('decrypt-gist-password').value = '';
-      openModal('modal-decrypt-gist');
-      setTimeout(() => document.getElementById('decrypt-gist-password').focus(), 60);
-    });
+    try {
+      if (fb) await fb.signOut();
+    } catch (e) {
+      // ignore sign out errors
+    }
+    location.replace('unlock.html');
   }
 
   // ---------- Theme ----------
@@ -368,10 +337,6 @@
     if (id === 'modal-confirm' && confirmResolver) {
       confirmResolver(false);
       confirmResolver = null;
-    }
-    if (id === 'modal-decrypt-gist' && decryptResolver) {
-      decryptResolver(null);
-      decryptResolver = null;
     }
   }
 
@@ -929,8 +894,10 @@
     badge.textContent = 'Saving…';
     badge.classList.add('saving');
     if (reflectionSaveTimer) clearTimeout(reflectionSaveTimer);
+    const targetDate = currentDate;
     reflectionSaveTimer = setTimeout(() => {
-      const day = ensureDay(currentDate);
+      reflectionSaveTimer = null;
+      const day = ensureDay(targetDate);
       day.reflection = document.getElementById('reflection-text').value;
       day.win = document.getElementById('reflection-win').value;
       day.tomorrow = document.getElementById('reflection-tomorrow').value;
@@ -1349,179 +1316,43 @@
     document.getElementById('setting-default-duration').value = String(state.settings.defaultDuration || 60);
     document.getElementById('setting-default-category').value = state.settings.defaultCategory || 'Work';
     document.getElementById('setting-sound').checked = state.settings.sound !== false;
-    document.getElementById('sync-token-input').value = syncCfg.token || '';
-    document.getElementById('sync-gist-input').value = syncCfg.gistId || '';
-    document.getElementById('setting-autosync').checked = Boolean(syncCfg.autoSync);
-    document.getElementById('setting-encrypt-sync').checked = syncCfg.encryptSync !== false;
-    document.getElementById('setting-autolock').value = String(state.settings.autoLockMin ?? 15);
+    const user = fb ? fb.getUser() : null;
+    document.getElementById('account-email').textContent = user && user.email ? user.email : '—';
+    document.getElementById('account-project').textContent = fb ? (fb.getProjectId() || '—') : '—';
     updateNotifStatus();
     updateSyncUI();
   }
 
   function updateSyncUI() {
-    const connected = Boolean(syncCfg.token && syncCfg.gistId);
     const dot = document.getElementById('topbar-sync-dot');
     const lbl = document.getElementById('topbar-sync-label');
     const badge = document.getElementById('sync-status-badge');
     const last = document.getElementById('sync-last-text');
+    if (!dot || !lbl || !badge || !last) return;
 
     dot.className = 'sync-dot';
     badge.className = 'status-badge';
-    if (isSyncing) {
+    if (syncErrorMsg) {
+      dot.classList.add('error');
+      lbl.textContent = 'Sync error';
+      badge.textContent = 'Error';
+      badge.classList.add('error');
+      last.textContent = `Last error: ${syncErrorMsg}`;
+    } else if (isSyncing) {
       dot.classList.add('syncing');
-      lbl.textContent = 'Syncing…';
-      badge.textContent = 'Syncing…';
-    } else if (connected) {
+      lbl.textContent = 'Saving…';
+      badge.textContent = 'Saving…';
+      last.textContent = 'Syncing changes to Firebase Firestore…';
+    } else if (cloudReady) {
       dot.classList.add('synced');
       lbl.textContent = 'Synced';
-      badge.textContent = 'Connected';
+      badge.textContent = 'Live';
       badge.classList.add('connected');
-    } else if (syncCfg.token) {
-      lbl.textContent = 'Ready';
-      badge.textContent = 'Token saved';
+      last.textContent = 'All changes saved in real time to Firebase Firestore (zero tasks in localStorage).';
     } else {
-      lbl.textContent = 'Local';
-      badge.textContent = 'Not connected';
-    }
-    last.textContent = syncCfg.lastSyncedAt
-      ? `Last synced: ${new Date(syncCfg.lastSyncedAt).toLocaleString()}`
-      : 'Last synced: never';
-  }
-
-  // ---------- GitHub Private Gist Sync ----------
-  function scheduleAutoSync() {
-    if (autoSyncTimer) clearTimeout(autoSyncTimer);
-    autoSyncTimer = setTimeout(() => {
-      pushToGitHub({ silent: true });
-    }, 2500);
-  }
-
-  async function pushToGitHub({ silent = false } = {}) {
-    const tokenInput = document.getElementById('sync-token-input');
-    const gistInput = document.getElementById('sync-gist-input');
-    const token = (tokenInput && activeView === 'settings' ? tokenInput.value : syncCfg.token).trim();
-    let gistId = (gistInput && activeView === 'settings' ? gistInput.value : syncCfg.gistId).trim();
-
-    if (!token) {
-      if (!silent) toast('Paste your GitHub Personal Access Token first.', 'error');
-      return;
-    }
-
-    isSyncing = true;
-    updateSyncUI();
-    try {
-      const dataToStore = (syncCfg.encryptSync !== false && cryptoApi && cryptoApi.isUnlocked())
-        ? await cryptoApi.encryptForPortableSync(state)
-        : state;
-      const payload = JSON.stringify(dataToStore, null, 2);
-      const headers = {
-        'Accept': 'application/vnd.github+json',
-        'Authorization': `Bearer ${token}`,
-        'Content-Type': 'application/json'
-      };
-      const body = {
-        description: 'Daylog — Daily Task & Time Tracker backup',
-        files: { [GIST_FILENAME]: { content: payload } }
-      };
-
-      let res;
-      if (gistId) {
-        res = await fetch(`https://api.github.com/gists/${encodeURIComponent(gistId)}`, {
-          method: 'PATCH', headers, body: JSON.stringify(body)
-        });
-      } else {
-        body.public = false;
-        res = await fetch('https://api.github.com/gists', {
-          method: 'POST', headers, body: JSON.stringify(body)
-        });
-      }
-
-      if (!res.ok) {
-        const err = await res.json().catch(() => ({}));
-        throw new Error(err.message || `GitHub returned HTTP ${res.status}`);
-      }
-      const data = await res.json();
-      syncCfg.token = token;
-      syncCfg.gistId = data.id;
-      syncCfg.lastSyncedAt = new Date().toISOString();
-      if (gistInput) gistInput.value = data.id;
-      isSyncing = false;
-      saveSyncConfig();
-      if (!silent) toast('Synced to your private GitHub Gist!', 'success');
-    } catch (e) {
-      isSyncing = false;
-      updateSyncUI();
-      document.getElementById('topbar-sync-dot').classList.add('error');
-      document.getElementById('sync-status-badge').classList.add('error');
-      document.getElementById('sync-status-badge').textContent = 'Sync failed';
-      if (!silent) toast(`GitHub sync failed: ${e.message}`, 'error');
-    }
-  }
-
-  async function pullFromGitHub() {
-    const token = (document.getElementById('sync-token-input').value || syncCfg.token).trim();
-    const gistId = (document.getElementById('sync-gist-input').value || syncCfg.gistId).trim();
-    if (!token || !gistId) {
-      toast('Enter both your GitHub token and Gist ID to pull.', 'error');
-      return;
-    }
-    isSyncing = true;
-    updateSyncUI();
-    try {
-      const res = await fetch(`https://api.github.com/gists/${encodeURIComponent(gistId)}`, {
-        headers: {
-          'Accept': 'application/vnd.github+json',
-          'Authorization': `Bearer ${token}`
-        }
-      });
-      if (!res.ok) {
-        const err = await res.json().catch(() => ({}));
-        throw new Error(err.message || `GitHub returned HTTP ${res.status}`);
-      }
-      const data = await res.json();
-      const file = data.files && data.files[GIST_FILENAME];
-      if (!file || !file.content) throw new Error(`File "${GIST_FILENAME}" not found in this gist.`);
-      let parsedRemote = JSON.parse(file.content);
-      if (cryptoApi && cryptoApi.isEncryptedEnvelope(parsedRemote)) {
-        let decrypted = await cryptoApi.decryptPortableAuto(parsedRemote);
-        if (!decrypted) {
-          isSyncing = false;
-          updateSyncUI();
-          const pwd = await askDecryptPassword();
-          if (!pwd) return;
-          isSyncing = true;
-          updateSyncUI();
-          try {
-            decrypted = await cryptoApi.decryptPortableWithPassword(parsedRemote, pwd);
-          } catch (decErr) {
-            throw new Error('Wrong password for this encrypted backup.');
-          }
-        }
-        parsedRemote = decrypted;
-      }
-      const remoteState = normalizeState(parsedRemote);
-      isSyncing = false;
-
-      const ok = await confirmDialog({
-        title: 'Pull data from GitHub?',
-        message: `Found ${Object.keys(remoteState.days).length} logged days in your gist (updated ${new Date(remoteState.updatedAt).toLocaleString()}). Merge with this device?`,
-        okLabel: 'Merge & Update'
-      });
-      if (!ok) { updateSyncUI(); return; }
-
-      mergeIntoState(remoteState);
-      syncCfg.token = token;
-      syncCfg.gistId = gistId;
-      syncCfg.lastSyncedAt = new Date().toISOString();
-      saveSyncConfig();
-      saveState({ skipSync: true });
-      applyTheme();
-      renderToday();
-      toast('Pulled and merged data from GitHub!', 'success');
-    } catch (e) {
-      isSyncing = false;
-      updateSyncUI();
-      toast(`Pull failed: ${e.message}`, 'error');
+      lbl.textContent = 'Connecting…';
+      badge.textContent = 'Connecting…';
+      last.textContent = 'Connecting to Firebase Firestore…';
     }
   }
 
@@ -1679,8 +1510,8 @@
       switchView('today');
     });
     document.getElementById('topbar-sync-btn').addEventListener('click', () => switchView('settings'));
-    document.getElementById('lock-now-btn').addEventListener('click', lockApp);
-    document.getElementById('settings-lock-btn').addEventListener('click', lockApp);
+    document.getElementById('lock-now-btn').addEventListener('click', signOutApp);
+    document.getElementById('settings-lock-btn').addEventListener('click', signOutApp);
     document.getElementById('theme-toggle-btn').addEventListener('click', toggleThemeQuick);
 
     // Date navigation
@@ -1913,25 +1744,27 @@
       }
     });
 
-    // Sync controls
-    document.getElementById('toggle-token-btn').addEventListener('click', () => {
-      const inp = document.getElementById('sync-token-input');
-      const isPwd = inp.type === 'password';
-      inp.type = isPwd ? 'text' : 'password';
-      document.getElementById('toggle-token-btn').textContent = isPwd ? 'Hide' : 'Show';
+    // Firebase account & security controls
+    document.getElementById('copy-fb-config-btn').addEventListener('click', async () => {
+      const cfg = fb.getStoredConfig();
+      if (!cfg) return toast('No Firebase config found.', 'error');
+      try {
+        await navigator.clipboard.writeText(JSON.stringify(cfg, null, 2));
+        toast('Firebase config copied — paste it on your phone once!', 'success');
+      } catch (e) {
+        downloadFile('daylog-firebase-config.json', JSON.stringify(cfg, null, 2), 'application/json');
+        toast('Downloaded Firebase config file (keep it private!).');
+      }
     });
-    document.getElementById('setting-autosync').addEventListener('change', e => {
-      syncCfg.autoSync = e.target.checked;
-      saveSyncConfig();
-    });
-    document.getElementById('setting-encrypt-sync').addEventListener('change', e => {
-      syncCfg.encryptSync = e.target.checked;
-      saveSyncConfig();
-    });
-    document.getElementById('setting-autolock').addEventListener('change', e => {
-      state.settings.autoLockMin = Number(e.target.value);
-      saveState();
-      resetAutoLockTimer();
+    document.getElementById('send-reset-email-btn').addEventListener('click', async () => {
+      const user = fb.getUser();
+      if (!user || !user.email) return;
+      try {
+        await fb.sendResetEmail(user.email);
+        toast(`Password reset link sent to ${user.email}!`, 'success');
+      } catch (err) {
+        toast(err.message || 'Could not send reset email.', 'error');
+      }
     });
     document.getElementById('change-password-form').addEventListener('submit', async e => {
       e.preventDefault();
@@ -1943,36 +1776,23 @@
         return;
       }
       try {
-        await saveQueue;
-        await cryptoApi.changePassword(cur, nw);
+        await fb.changePassword(cur, nw);
         document.getElementById('change-password-form').reset();
-        toast('Password updated and local data re-encrypted!', 'success');
+        toast('Password updated!', 'success');
       } catch (err) {
         toast(err.message || 'Could not change password.', 'error');
       }
     });
-    document.getElementById('decrypt-gist-form').addEventListener('submit', e => {
-      e.preventDefault();
-      const val = document.getElementById('decrypt-gist-password').value;
-      const fn = decryptResolver;
-      decryptResolver = null;
-      document.getElementById('modal-decrypt-gist').classList.add('hidden');
-      if (fn) fn(val);
-    });
-    document.getElementById('sync-save-push-btn').addEventListener('click', () => pushToGitHub({ silent: false }));
-    document.getElementById('sync-pull-btn').addEventListener('click', pullFromGitHub);
-    document.getElementById('sync-disconnect-btn').addEventListener('click', async () => {
-      if (!syncCfg.token && !syncCfg.gistId) return;
+    document.getElementById('forget-fb-config-btn').addEventListener('click', async () => {
       const ok = await confirmDialog({
-        title: 'Disconnect GitHub Sync?',
-        message: 'This clears the token from this browser. Your local data and private gist remain safe.',
-        okLabel: 'Disconnect', danger: true
+        title: 'Forget Firebase config?',
+        message: 'Signs you out and removes the Firebase config pointer from this browser. Your cloud data stays safely in Firestore.',
+        okLabel: 'Sign out & forget', danger: true
       });
       if (!ok) return;
-      syncCfg = defaultSyncConfig();
-      saveSyncConfig();
-      renderSettings();
-      toast('Disconnected from GitHub Sync');
+      try { await fb.signOut(); } catch (e) {}
+      fb.clearConfig();
+      location.replace('unlock.html');
     });
 
     // Export / Import / Demo / Clear
@@ -2006,15 +1826,19 @@
     document.getElementById('load-demo-btn').addEventListener('click', loadDemoData);
     document.getElementById('clear-data-btn').addEventListener('click', async () => {
       const ok = await confirmDialog({
-        title: 'Clear all local data?',
-        message: 'This deletes all tasks, reflections, and history from this browser. Download a JSON backup first if you want to keep it.',
+        title: 'Clear all cloud data?',
+        message: 'This deletes all tasks, reflections, and history from your Firebase Firestore database. Download a JSON backup first if you want to keep it.',
         okLabel: 'Clear Everything', danger: true
       });
       if (!ok) return;
+      const keys = Object.keys(state.days || {});
       state = defaultState();
-      saveState({ skipSync: true });
+      recordSavedSnapshots();
+      trackCloudWrite(
+        fb.deleteAllDays(keys).then(() => fb.saveMeta(snapshotMetaObj()))
+      );
       renderToday();
-      toast('All local data cleared');
+      toast('All cloud data cleared');
     });
 
     // Extend Modal
@@ -2174,11 +1998,6 @@
       }
     });
 
-    // Clear activity-based auto-lock timer on interaction
-    ['click', 'keydown', 'input', 'touchstart'].forEach(evt => {
-      document.addEventListener(evt, resetAutoLockTimer, { passive: true });
-    });
-
     // System theme change listener
     if (window.matchMedia) {
       window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => {
@@ -2187,35 +2006,106 @@
     }
   }
 
-  // ---------- Init ----------
-  async function init() {
-    if (cryptoApi && !cryptoApi.isUnlocked()) {
+  // ---------- Init (Cloud-Only Firebase Boot) ----------
+  function hideLoader() {
+    const loader = document.getElementById('cloud-loader');
+    if (loader) loader.classList.add('hidden');
+  }
+
+  function applySettingsToForm() {
+    applyTheme();
+    document.getElementById('task-category-select').value = state.settings.defaultCategory || 'Work';
+    const defDur = state.settings.defaultDuration || 60;
+    const inp = document.getElementById('task-duration-input');
+    inp.value = defDur;
+    document.getElementById('task-duration-unit').value = 'min';
+    document.querySelectorAll('.duration-presets .chip').forEach(c => {
+      c.classList.toggle('active', Number(c.dataset.duration) === defDur);
+    });
+  }
+
+  function renderActiveView() {
+    if (activeView === 'today') renderToday();
+    else if (activeView === 'history') renderHistory();
+    else if (activeView === 'insights') renderInsights();
+    else if (activeView === 'settings') renderSettings();
+  }
+
+  function init() {
+    if (!fb || !fb.getStoredConfig()) {
       location.replace('unlock.html' + (location.hash || ''));
       return;
     }
 
-    state = await loadStateAsync();
-    syncCfg = await loadSyncConfigAsync();
+    try {
+      fb.init();
+    } catch (err) {
+      const txt = document.getElementById('cloud-loader-text');
+      if (txt) txt.textContent = err.message || 'Could not initialize Firebase.';
+      return;
+    }
 
-    applyTheme();
-    document.getElementById('task-category-select').value = state.settings.defaultCategory || 'Work';
-    const defDur = state.settings.defaultDuration || 60;
-    document.getElementById('task-duration-input').value = defDur;
-    document.querySelectorAll('.duration-presets .chip').forEach(c => {
-      c.classList.toggle('active', Number(c.dataset.duration) === defDur);
-    });
+    // Ensure zero old task data lingers in browser localStorage
+    fb.clearLegacyLocalStorage();
 
     bindEvents();
-    updateSyncUI();
-    startTimerLoop();
-    resetAutoLockTimer();
 
     const hash = location.hash.replace('#', '');
     if (['today', 'history', 'insights', 'settings'].includes(hash)) {
-      switchView(hash);
-    } else {
-      renderToday();
+      activeView = hash;
     }
+
+    fb.onAuthChanged(user => {
+      if (!user) {
+        location.replace('unlock.html' + (location.hash || ''));
+        return;
+      }
+
+      document.getElementById('cloud-loader-text').textContent = 'Loading your days from Firestore…';
+
+      fb.subscribeAll({
+        onMeta: (metaData) => {
+          if (metaData) {
+            const base = defaultState();
+            state.settings = Object.assign({}, base.settings, metaData.settings || {});
+            if (Array.isArray(metaData.templates)) state.templates = metaData.templates;
+            lastSavedMeta = JSON.stringify({ settings: state.settings, templates: state.templates });
+            applySettingsToForm();
+          } else if (cloudReady) {
+            fb.saveMeta(snapshotMetaObj()).catch(() => {});
+          }
+          if (cloudReady) renderActiveView();
+        },
+        onDays: (remoteDays, hasPending) => {
+          state.days = remoteDays || {};
+          lastSavedDays = new Map();
+          Object.entries(state.days).forEach(([k, day]) => {
+            lastSavedDays.set(k, JSON.stringify(day));
+          });
+          isSyncing = Boolean(hasPending || pendingWrites > 0);
+          syncErrorMsg = '';
+          updateSyncUI();
+          if (cloudReady && !reflectionSaveTimer) {
+            renderActiveView();
+          }
+        },
+        onReady: () => {
+          cloudReady = true;
+          recordSavedSnapshots();
+          applySettingsToForm();
+          hideLoader();
+          updateSyncUI();
+          startTimerLoop();
+          switchView(activeView);
+        },
+        onError: (err) => {
+          syncErrorMsg = err && err.message ? err.message : 'Firestore connection error';
+          hideLoader();
+          updateSyncUI();
+          toast(`Firestore error: ${syncErrorMsg}`, 'error');
+        }
+      });
+    });
   }
 
   document.addEventListener('DOMContentLoaded', init);

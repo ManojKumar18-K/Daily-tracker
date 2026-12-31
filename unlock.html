@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <meta name="robots" content="noindex, nofollow, noarchive" />
-  <title>Unlock — Daylog</title>
+  <title>Sign In — Daylog</title>
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='8' fill='%234f46e5'/><path d='M9 16.5l4.5 4.5L23 11' stroke='white' stroke-width='3' stroke-linecap='round' stroke-linejoin='round' fill='none'/></svg>" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -31,256 +31,212 @@
           </svg>
         </span>
         <div>
-          <div class="lock-title" id="lock-heading">Unlock Daylog</div>
-          <div class="lock-sub" id="lock-sub">Enter your password to decrypt your private tracker.</div>
+          <div class="lock-title" id="lock-heading">Sign In to Daylog</div>
+          <div class="lock-sub" id="lock-sub">Cloud-only sync across your laptop and phone.</div>
         </div>
       </div>
 
       <div class="lock-error hidden" id="lock-error" role="alert"></div>
-      <div class="lock-info hidden" id="crypto-warning" role="alert">
-        Web Crypto encryption isn't available in this browser context. Open Daylog over <strong>HTTPS</strong> (GitHub Pages) or <strong>localhost</strong>.
-      </div>
+      <div class="lock-success hidden" id="lock-success" role="status"></div>
 
-      <!-- ===== MODE 1: UNLOCK ===== -->
-      <form id="unlock-form" class="lock-form hidden" autocomplete="off">
-        <div class="field">
-          <label class="field-label" for="unlock-password">Password</label>
-          <div class="input-with-btn">
-            <input type="password" id="unlock-password" class="input" placeholder="Enter your password" autocomplete="current-password" required />
-            <button type="button" class="btn btn-secondary btn-sm" id="unlock-toggle-btn">Show</button>
-          </div>
+      <!-- ===== MODE 1: ONE-TIME FIREBASE CONFIG ===== -->
+      <form id="config-form" class="lock-form hidden" autocomplete="off">
+        <div class="setup-notice">
+          <strong>One-time setup on this device.</strong>
+          <span>Paste your <code>firebaseConfig</code> snippet from Firebase Console → Project settings → Your apps. Nothing is committed to your public GitHub repo.</span>
         </div>
-        <button type="submit" class="btn btn-primary lock-submit" id="unlock-submit-btn">Unlock</button>
+
+        <div class="field">
+          <label class="field-label" for="fb-config-input">Firebase Config (JS snippet or JSON)</label>
+          <textarea
+            id="fb-config-input"
+            class="textarea code-textarea"
+            rows="7"
+            placeholder="const firebaseConfig = {&#10;  apiKey: &quot;...&quot;,&#10;  authDomain: &quot;...&quot;,&#10;  projectId: &quot;...&quot;,&#10;  appId: &quot;...&quot;&#10;};"
+            required
+          ></textarea>
+        </div>
+
+        <button type="submit" class="btn btn-primary lock-submit" id="save-config-btn">Connect Firebase</button>
 
         <div class="lock-foot">
-          <span class="lock-shield">Protected with PBKDF2-SHA256 &amp; AES-256-GCM</span>
-          <button type="button" class="link-btn" id="reset-lock-btn">Forgot password? Reset local data</button>
+          <span class="lock-shield">Cloud-only mode — zero task data is saved in localStorage.</span>
         </div>
       </form>
 
-      <!-- ===== MODE 2: FIRST-TIME SETUP ===== -->
-      <form id="setup-form" class="lock-form hidden" autocomplete="off">
-        <div class="setup-notice">
-          <strong>Private setup — nothing is sent to GitHub.</strong>
-          <span>Create your own password below (or generate a strong one). It is hashed with PBKDF2-SHA256 and used to encrypt your tasks, reflections, and tokens locally.</span>
+      <!-- ===== MODE 2: EMAIL & PASSWORD SIGN-IN ===== -->
+      <form id="signin-form" class="lock-form hidden" autocomplete="on">
+        <div class="field">
+          <label class="field-label" for="signin-email">Email</label>
+          <input type="email" id="signin-email" class="input" placeholder="you@example.com" autocomplete="email" required />
         </div>
 
         <div class="field">
-          <label class="field-label" for="setup-password">Create password</label>
+          <label class="field-label" for="signin-password">Password</label>
           <div class="input-with-btn">
-            <input type="password" id="setup-password" class="input" placeholder="At least 6 characters" minlength="6" autocomplete="new-password" required />
-            <button type="button" class="btn btn-secondary btn-sm" id="setup-toggle-btn">Show</button>
-          </div>
-          <div class="strength-bar-row">
-            <div class="strength-track"><div class="strength-fill" id="strength-fill"></div></div>
-            <span class="strength-label" id="strength-label">Enter a password</span>
+            <input type="password" id="signin-password" class="input" placeholder="Enter your password" autocomplete="current-password" required />
+            <button type="button" class="btn btn-secondary btn-sm" id="signin-toggle-btn">Show</button>
           </div>
         </div>
 
-        <div class="gen-row">
-          <button type="button" class="btn btn-secondary btn-sm" id="gen-password-btn">Generate strong password</button>
-          <button type="button" class="btn btn-ghost btn-sm hidden" id="copy-gen-btn">Copy password</button>
-        </div>
-
-        <div class="field">
-          <label class="field-label" for="setup-confirm">Confirm password</label>
-          <input type="password" id="setup-confirm" class="input" placeholder="Re-enter your password" minlength="6" autocomplete="new-password" required />
-        </div>
-
-        <label class="ack-row">
-          <input type="checkbox" id="setup-ack" required />
-          <span>I saved this password somewhere safe (there is no reset because it is never stored online).</span>
-        </label>
-
-        <button type="submit" class="btn btn-primary lock-submit" id="setup-submit-btn">Save Password &amp; Start</button>
+        <button type="submit" class="btn btn-primary lock-submit" id="signin-submit-btn">Sign In</button>
 
         <div class="lock-foot">
-          <span class="lock-shield">Zero API keys or passwords exist in this public repository.</span>
+          <span class="lock-shield">Project: <strong id="connected-project-id">—</strong> · Cloud-only Firestore</span>
+          <div class="lock-links-row">
+            <button type="button" class="link-btn" id="forgot-pw-btn">Forgot password?</button>
+            <button type="button" class="link-btn" id="change-config-btn">Change Firebase config</button>
+          </div>
         </div>
       </form>
     </div>
 
-    <p class="lock-caption">Each browser stores only its own encrypted data. External visitors cannot view your tasks, notes, or sync token.</p>
+    <p class="lock-caption">Only the user account locked in your Firestore Security Rules can read or write your tasks and reflections.</p>
   </main>
 
-  <script src="crypto.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/11.6.0/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/11.6.0/firebase-auth-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/11.6.0/firebase-firestore-compat.js"></script>
+  <script src="firebase-client.js"></script>
   <script>
     (function () {
       'use strict';
 
-      const cryptoApi = window.DaylogCrypto;
-      const unlockForm = document.getElementById('unlock-form');
-      const setupForm = document.getElementById('setup-form');
+      const fb = window.DaylogFirebase;
+      const configForm = document.getElementById('config-form');
+      const signinForm = document.getElementById('signin-form');
       const heading = document.getElementById('lock-heading');
       const sub = document.getElementById('lock-sub');
       const errBox = document.getElementById('lock-error');
-      const cryptoWarn = document.getElementById('crypto-warning');
-
-      let failedAttempts = 0;
-      let lockedUntil = 0;
+      const okBox = document.getElementById('lock-success');
 
       function showError(msg) {
+        okBox.classList.add('hidden');
         errBox.textContent = msg;
         errBox.classList.remove('hidden');
       }
 
-      function clearError() {
-        errBox.textContent = '';
+      function showSuccess(msg) {
         errBox.classList.add('hidden');
+        okBox.textContent = msg;
+        okBox.classList.remove('hidden');
+      }
+
+      function clearAlerts() {
+        errBox.classList.add('hidden');
+        okBox.classList.add('hidden');
       }
 
       function goToApp() {
-        const nextHash = location.hash || '#today';
-        location.replace('index.html' + nextHash);
+        location.replace('index.html' + (location.hash || '#today'));
       }
 
-      function bindPasswordToggle(inputId, btnId) {
-        const inp = document.getElementById(inputId);
-        const btn = document.getElementById(btnId);
-        btn.addEventListener('click', function () {
-          const isPwd = inp.type === 'password';
-          inp.type = isPwd ? 'text' : 'password';
-          btn.textContent = isPwd ? 'Hide' : 'Show';
-        });
+      function showConfigMode() {
+        heading.textContent = 'Connect Firebase';
+        sub.textContent = 'One-time setup so this device syncs with your private database.';
+        signinForm.classList.add('hidden');
+        configForm.classList.remove('hidden');
+        document.getElementById('fb-config-input').focus();
       }
 
-      function updateStrength() {
-        const pw = document.getElementById('setup-password').value;
-        const info = cryptoApi.passwordStrength(pw);
-        const fill = document.getElementById('strength-fill');
-        const lbl = document.getElementById('strength-label');
-        fill.style.width = (info.score * 25) + '%';
-        fill.className = 'strength-fill s' + info.score;
-        lbl.textContent = info.label;
+      function showSignInMode(projectId) {
+        heading.textContent = 'Sign In to Daylog';
+        sub.textContent = 'Use your Firebase email and password to open your tracker.';
+        configForm.classList.add('hidden');
+        signinForm.classList.remove('hidden');
+        document.getElementById('connected-project-id').textContent = projectId || 'connected';
+        document.getElementById('signin-email').focus();
       }
 
-      if (!cryptoApi.isSupported()) {
-        cryptoWarn.classList.remove('hidden');
-      }
-
-      // Already unlocked in this tab? Jump right in.
-      if (cryptoApi.isPasswordSet() && cryptoApi.isUnlocked()) {
-        goToApp();
-        return;
-      }
-
-      if (cryptoApi.isPasswordSet()) {
-        heading.textContent = 'Unlock Daylog';
-        sub.textContent = 'Enter your password to decrypt your private tracker.';
-        unlockForm.classList.remove('hidden');
-        document.getElementById('unlock-password').focus();
-      } else {
-        heading.textContent = 'Set Up Your Lock';
-        sub.textContent = 'Protect your tracker with a private password before you begin.';
-        setupForm.classList.remove('hidden');
-        document.getElementById('setup-password').focus();
-      }
-
-      bindPasswordToggle('unlock-password', 'unlock-toggle-btn');
-      bindPasswordToggle('setup-password', 'setup-toggle-btn');
-
-      document.getElementById('setup-password').addEventListener('input', updateStrength);
-
-      document.getElementById('gen-password-btn').addEventListener('click', function () {
-        const generated = cryptoApi.generateStrongPassword(20);
-        const pwInp = document.getElementById('setup-password');
-        const cfInp = document.getElementById('setup-confirm');
-        pwInp.value = generated;
-        cfInp.value = generated;
-        pwInp.type = 'text';
-        cfInp.type = 'text';
-        document.getElementById('setup-toggle-btn').textContent = 'Hide';
-        document.getElementById('copy-gen-btn').classList.remove('hidden');
-        updateStrength();
-        clearError();
-      });
-
-      document.getElementById('copy-gen-btn').addEventListener('click', async function () {
-        const val = document.getElementById('setup-password').value;
-        const btn = this;
-        try {
-          await navigator.clipboard.writeText(val);
-          btn.textContent = 'Copied!';
-          setTimeout(() => { btn.textContent = 'Copy password'; }, 2000);
-        } catch (e) {
-          btn.textContent = 'Select & copy manually';
+      function bootFirebase() {
+        if (!fb.isSdkLoaded()) {
+          showError('Could not load Firebase. Check your internet connection and reload.');
+          return;
         }
+        const cfg = fb.getStoredConfig();
+        if (!cfg) {
+          showConfigMode();
+          return;
+        }
+        try {
+          fb.init(cfg);
+          showSignInMode(cfg.projectId);
+          fb.onAuthChanged(user => {
+            if (user) goToApp();
+          });
+        } catch (err) {
+          showError(err.message || 'Could not initialize Firebase.');
+          showConfigMode();
+        }
+      }
+
+      document.getElementById('signin-toggle-btn').addEventListener('click', function () {
+        const inp = document.getElementById('signin-password');
+        const isPwd = inp.type === 'password';
+        inp.type = isPwd ? 'text' : 'password';
+        this.textContent = isPwd ? 'Hide' : 'Show';
       });
 
-      setupForm.addEventListener('submit', async function (e) {
+      configForm.addEventListener('submit', function (e) {
         e.preventDefault();
-        clearError();
-        const pw = document.getElementById('setup-password').value;
-        const cf = document.getElementById('setup-confirm').value;
-        if (pw.length < 6) {
-          showError('Please choose a password with at least 6 characters.');
-          return;
-        }
-        if (pw !== cf) {
-          showError('Passwords do not match.');
-          return;
-        }
-        const btn = document.getElementById('setup-submit-btn');
-        btn.disabled = true;
-        btn.textContent = 'Encrypting…';
+        clearAlerts();
         try {
-          await cryptoApi.setupPassword(pw);
+          const cfg = fb.saveConfig(document.getElementById('fb-config-input').value);
+          fb.init(cfg);
+          showSignInMode(cfg.projectId);
+          fb.onAuthChanged(user => {
+            if (user) goToApp();
+          });
+        } catch (err) {
+          showError(err.message || 'Invalid Firebase config.');
+        }
+      });
+
+      signinForm.addEventListener('submit', async function (e) {
+        e.preventDefault();
+        clearAlerts();
+        const email = document.getElementById('signin-email').value.trim();
+        const pw = document.getElementById('signin-password').value;
+        const btn = document.getElementById('signin-submit-btn');
+        btn.disabled = true;
+        btn.textContent = 'Signing in…';
+        try {
+          await fb.signIn(email, pw);
           goToApp();
         } catch (err) {
-          showError(err.message || 'Could not set up password.');
+          showError(err.message || 'Sign in failed.');
           btn.disabled = false;
-          btn.textContent = 'Save Password & Start';
+          btn.textContent = 'Sign In';
         }
       });
 
-      unlockForm.addEventListener('submit', async function (e) {
-        e.preventDefault();
-        clearError();
-        const now = Date.now();
-        if (now < lockedUntil) {
-          const secs = Math.ceil((lockedUntil - now) / 1000);
-          showError(`Too many attempts. Please wait ${secs}s before trying again.`);
+      document.getElementById('forgot-pw-btn').addEventListener('click', async function () {
+        clearAlerts();
+        const email = document.getElementById('signin-email').value.trim();
+        if (!email) {
+          showError('Enter your email address above first, then click Forgot password.');
+          document.getElementById('signin-email').focus();
           return;
         }
-        const pw = document.getElementById('unlock-password').value;
-        const btn = document.getElementById('unlock-submit-btn');
-        btn.disabled = true;
-        btn.textContent = 'Verifying…';
         try {
-          const ok = await cryptoApi.verifyAndUnlock(pw);
-          if (ok) {
-            failedAttempts = 0;
-            goToApp();
-          } else {
-            failedAttempts++;
-            if (failedAttempts >= 5) {
-              const waitSec = Math.min(60, (failedAttempts - 4) * 5);
-              lockedUntil = Date.now() + waitSec * 1000;
-              showError(`Incorrect password. Waiting ${waitSec}s before next try.`);
-            } else {
-              showError('Incorrect password. Please try again.');
-            }
-            document.getElementById('unlock-password').select();
-            btn.disabled = false;
-            btn.textContent = 'Unlock';
-          }
+          await fb.sendResetEmail(email);
+          showSuccess(`Password reset link sent to ${email}. Check your inbox!`);
         } catch (err) {
-          showError(err.message || 'Could not verify password.');
-          btn.disabled = false;
-          btn.textContent = 'Unlock';
+          showError(err.message || 'Could not send reset email.');
         }
       });
 
-      document.getElementById('reset-lock-btn').addEventListener('click', function () {
-        const sure = window.confirm(
-          'Resetting the lock deletes ALL encrypted local tasks, reflections, and sync settings on this device.\n\n(Your private GitHub Gist, if you use sync, is NOT deleted.)\n\nContinue?'
-        );
-        if (!sure) return;
-        const sure2 = window.confirm('Final confirmation: clear local encrypted data and create a new password?');
-        if (!sure2) return;
-        cryptoApi.resetAllLockedData();
-        location.reload();
+      document.getElementById('change-config-btn').addEventListener('click', function () {
+        clearAlerts();
+        const existing = fb.getStoredConfig();
+        fb.clearConfig();
+        if (existing) {
+          document.getElementById('fb-config-input').value = JSON.stringify(existing, null, 2);
+        }
+        showConfigMode();
       });
+
+      bootFirebase();
     })();
   </script>
 </body>
