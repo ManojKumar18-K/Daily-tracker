@@ -1,3 +1,4 @@
+<<<<<<< HEAD
 # Daylog — Daily Task & Time Tracker
 
 A clean, mobile-friendly personal tracker for planning daily tasks with time blocks, extending tasks when they run over, running live timers, writing end-of-day reflections, and keeping a permanent track record across days.
@@ -57,3 +58,7 @@ By default, every day is saved automatically inside your browser's `localStorage
 ## Local Usage
 
 You can also open `index.html` directly in any browser without running a server.
+=======
+# Daily-tracker
+Used for my 2027 plan 
+>>>>>>> fb660a79e056a18d443369f2dd1842177c20328a
