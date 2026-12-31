@@ -197,15 +197,33 @@
   }
 
   // ---------- Cloud-Only Persistence (Firebase Firestore) ----------
+  const DATE_KEY_RE = /^\d{4}-\d{2}-\d{2}$/;
+  const FORBIDDEN_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+  const ALLOWED_HASHES = new Set(['#today', '#history', '#insights', '#settings']);
+
+  function safeHash() {
+    return ALLOWED_HASHES.has(location.hash) ? location.hash : '';
+  }
+
+  function sanitizeDaysMap(rawDays) {
+    const clean = {};
+    if (!rawDays || typeof rawDays !== 'object') return clean;
+    for (const [k, v] of Object.entries(rawDays)) {
+      if (FORBIDDEN_KEYS.has(k) || !DATE_KEY_RE.test(k) || !v || typeof v !== 'object') continue;
+      clean[k] = v;
+    }
+    return clean;
+  }
+
   function normalizeState(parsed) {
     const base = defaultState();
     if (!parsed || typeof parsed !== 'object') return base;
     return {
       version: 1,
       updatedAt: parsed.updatedAt || new Date().toISOString(),
-      settings: Object.assign({}, base.settings, parsed.settings || {}),
-      templates: Array.isArray(parsed.templates) ? parsed.templates : base.templates,
-      days: parsed.days && typeof parsed.days === 'object' ? parsed.days : {}
+      settings: Object.assign({}, base.settings, parsed.settings && typeof parsed.settings === 'object' ? parsed.settings : {}),
+      templates: Array.isArray(parsed.templates) ? parsed.templates.filter(t => t && typeof t === 'object' && t.title) : base.templates,
+      days: sanitizeDaysMap(parsed.days)
     };
   }
 
@@ -532,21 +550,22 @@
       : '';
 
     let timerPill = '';
+    const safeId = escapeHtml(t.id);
     if (isRunning || elapsedSec > 0) {
       const label = isOvertime
         ? `${formatClock(elapsedSec - budgetSec)} over`
         : `${formatClock(remainingSec)} left`;
-      timerPill = `<span class="live-timer-pill ${isOvertime ? 'overtime' : ''}" data-timer-pill="${t.id}">${label}</span>`;
+      timerPill = `<span class="live-timer-pill ${isOvertime ? 'overtime' : ''}" data-timer-pill="${safeId}">${label}</span>`;
     }
 
     return `
-      <article class="${cardClasses.join(' ')}" data-task-id="${t.id}">
+      <article class="${cardClasses.join(' ')}" data-task-id="${safeId}">
         <div class="task-main">
           <button
             type="button"
             class="task-check ${t.status === 'done' ? 'checked' : ''}"
             data-action="toggle-done"
-            data-id="${t.id}"
+            data-id="${safeId}"
             aria-label="${t.status === 'done' ? 'Mark as not done' : 'Mark as done'}"
           >
             ${t.status === 'done' ? '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>' : ''}
@@ -568,7 +587,7 @@
             ${(elapsedSec > 0 || t.status === 'done') ? `
               <div class="task-progress">
                 <div class="task-progress-fill ${isOvertime ? 'overtime' : (t.status === 'done' ? 'done' : '')}"
-                     data-progress-fill="${t.id}"
+                     data-progress-fill="${safeId}"
                      style="width: ${t.status === 'done' ? 100 : pct}%"></div>
               </div>` : ''}
           </div>
@@ -579,18 +598,18 @@
         <div class="task-footer">
           <div class="task-time-detail">
             <span>Total budget: <strong>${formatDuration(budgetMin)}</strong></span>
-            ${elapsedSec > 0 ? `<span data-elapsed-text="${t.id}">· Spent: ${formatClock(elapsedSec)}</span>` : ''}
+            ${elapsedSec > 0 ? `<span data-elapsed-text="${safeId}">· Spent: ${formatClock(elapsedSec)}</span>` : ''}
             ${timerPill}
           </div>
           <div class="task-actions">
             ${t.status !== 'done' && t.status !== 'deferred' ? `
-              <button type="button" class="btn btn-xs ${isRunning ? 'btn-primary' : 'btn-secondary'}" data-action="toggle-timer" data-id="${t.id}">
+              <button type="button" class="btn btn-xs ${isRunning ? 'btn-primary' : 'btn-secondary'}" data-action="toggle-timer" data-id="${safeId}">
                 ${isRunning ? 'Pause' : (elapsedSec > 0 ? 'Resume' : 'Start')}
               </button>
-              <button type="button" class="btn btn-xs btn-amber-outline" data-action="extend" data-id="${t.id}">+ Extend</button>
-              <button type="button" class="btn btn-xs btn-ghost" data-action="move-tomorrow" data-id="${t.id}" title="Move to next day">Move →</button>
+              <button type="button" class="btn btn-xs btn-amber-outline" data-action="extend" data-id="${safeId}">+ Extend</button>
+              <button type="button" class="btn btn-xs btn-ghost" data-action="move-tomorrow" data-id="${safeId}" title="Move to next day">Move →</button>
             ` : ''}
-            <button type="button" class="btn btn-xs btn-ghost" data-action="edit" data-id="${t.id}">Edit</button>
+            <button type="button" class="btn btn-xs btn-ghost" data-action="edit" data-id="${safeId}">Edit</button>
           </div>
         </div>
       </article>
@@ -820,8 +839,8 @@
           <span>${escapeHtml(tpl.category)} · ${formatDuration(tpl.durationMin)}</span>
         </div>
         <div class="template-item-actions">
-          <button type="button" class="btn btn-xs btn-primary" data-tpl-add="${tpl.id}">+ Add</button>
-          <button type="button" class="btn btn-xs btn-ghost" data-tpl-del="${tpl.id}" aria-label="Delete template">Delete</button>
+          <button type="button" class="btn btn-xs btn-primary" data-tpl-add="${escapeHtml(tpl.id)}">+ Add</button>
+          <button type="button" class="btn btn-xs btn-ghost" data-tpl-del="${escapeHtml(tpl.id)}" aria-label="Delete template">Delete</button>
         </div>
       </div>
     `).join('');
@@ -854,19 +873,20 @@
 
     // Update inline card timer elements without full re-render
     if (activeView === 'today' && dateKey === currentDate) {
-      const pill = document.querySelector(`[data-timer-pill="${task.id}"]`);
+      const selId = (window.CSS && CSS.escape) ? CSS.escape(task.id) : String(task.id).replace(/[^a-zA-Z0-9_-]/g, '');
+      const pill = document.querySelector(`[data-timer-pill="${selId}"]`);
       if (pill) {
         pill.textContent = isOvertime ? `${formatClock(elapsedSec - budgetSec)} over` : `${formatClock(remainingSec)} left`;
         pill.classList.toggle('overtime', isOvertime);
       }
-      const elapsedEl = document.querySelector(`[data-elapsed-text="${task.id}"]`);
+      const elapsedEl = document.querySelector(`[data-elapsed-text="${selId}"]`);
       if (elapsedEl) elapsedEl.textContent = `· Spent: ${formatClock(elapsedSec)}`;
-      const fillEl = document.querySelector(`[data-progress-fill="${task.id}"]`);
+      const fillEl = document.querySelector(`[data-progress-fill="${selId}"]`);
       if (fillEl && budgetSec > 0) {
         fillEl.style.width = `${Math.min(100, Math.round((elapsedSec / budgetSec) * 100))}%`;
         fillEl.classList.toggle('overtime', isOvertime);
       }
-      const card = document.querySelector(`.task-card[data-task-id="${task.id}"]`);
+      const card = document.querySelector(`.task-card[data-task-id="${selId}"]`);
       if (card) card.classList.toggle('overtime', isOvertime);
     }
 
@@ -1003,7 +1023,7 @@
             <h3 class="section-title">${formatDateLong(dateKey)}</h3>
             <p class="section-sub">${formatWeekday(dateKey)}</p>
           </div>
-          <button type="button" class="btn btn-primary btn-sm" data-open-day="${dateKey}">Open Day</button>
+          <button type="button" class="btn btn-primary btn-sm" data-open-day="${escapeHtml(dateKey)}">Open Day</button>
         </div>
         <div class="empty-state">
           <div class="empty-state-icon">🗓️</div>
@@ -1026,7 +1046,7 @@
           <h3 class="section-title">${formatDateLong(dateKey)}</h3>
           <p class="section-sub">${formatWeekday(dateKey)}${moodInfo ? ` · ${moodInfo}` : ''}</p>
         </div>
-        <button type="button" class="btn btn-primary btn-sm" data-open-day="${dateKey}">Edit Day</button>
+        <button type="button" class="btn btn-primary btn-sm" data-open-day="${escapeHtml(dateKey)}">Edit Day</button>
       </div>
 
       <div class="detail-stats">
@@ -1095,9 +1115,9 @@
       const extended = active.reduce((s, t) => s + (Number(t.extendedMin) || 0), 0);
       const mood = day.mood && MOODS[day.mood] ? `${MOODS[day.mood].emoji} ${MOODS[day.mood].label}` : '';
       return `
-        <article class="card feed-card" data-feed-date="${key}">
+        <article class="card feed-card" data-feed-date="${escapeHtml(key)}">
           <div class="feed-card-head">
-            <span class="feed-date">${formatDateShort(key)} · <span class="muted">${key}</span></span>
+            <span class="feed-date">${formatDateShort(key)} · <span class="muted">${escapeHtml(key)}</span></span>
             <div class="detail-stats">
               ${mood ? `<span class="badge cat-personal">${mood}</span>` : ''}
               <span class="badge badge-done">${done}/${active.length} done</span>
@@ -1357,7 +1377,7 @@
   }
 
   function mergeIntoState(incoming) {
-    Object.entries(incoming.days || {}).forEach(([k, remoteDay]) => {
+    Object.entries(sanitizeDaysMap(incoming.days)).forEach(([k, remoteDay]) => {
       const localDay = state.days[k];
       if (!localDay) {
         state.days[k] = remoteDay;
@@ -1369,7 +1389,7 @@
     });
     if (Array.isArray(incoming.templates) && incoming.templates.length) {
       const existingIds = new Set(state.templates.map(t => t.id));
-      incoming.templates.forEach(t => { if (!existingIds.has(t.id)) state.templates.push(t); });
+      incoming.templates.forEach(t => { if (t && t.id && t.title && !existingIds.has(t.id)) state.templates.push(t); });
     }
   }
 
@@ -1384,6 +1404,12 @@
     a.click();
     a.remove();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+
+  function safeCsvCell(v) {
+    let s = String(v ?? '');
+    if (/^[=+\-@\t\r]/.test(s)) s = `'${s}`;
+    return `"${s.replace(/"/g, '""')}"`;
   }
 
   function exportCSV() {
@@ -1402,7 +1428,7 @@
         ]);
       });
     });
-    const csv = rows.map(r => r.map(v => `"${String(v ?? '').replace(/"/g, '""')}"`).join(',')).join('\r\n');
+    const csv = rows.map(r => r.map(safeCsvCell).join(',')).join('\r\n');
     downloadFile(`daylog-export-${todayKey()}.csv`, csv, 'text/csv;charset=utf-8');
     toast('CSV exported!', 'success');
   }
@@ -2033,7 +2059,7 @@
 
   function init() {
     if (!fb || !fb.getStoredConfig()) {
-      location.replace('unlock.html' + (location.hash || ''));
+      location.replace('unlock.html' + safeHash());
       return;
     }
 
@@ -2057,7 +2083,7 @@
 
     fb.onAuthChanged(user => {
       if (!user) {
-        location.replace('unlock.html' + (location.hash || ''));
+        location.replace('unlock.html' + safeHash());
         return;
       }
 

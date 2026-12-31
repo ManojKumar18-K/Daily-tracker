@@ -4,12 +4,15 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <meta name="robots" content="noindex, nofollow, noarchive" />
+  <meta name="referrer" content="no-referrer" />
   <title>Daylog — Daily Task &amp; Time Tracker</title>
   <script>
     (function () {
       try {
         if (!localStorage.getItem('daylog_fb_config_v1')) {
-          location.replace('unlock.html' + (location.hash || ''));
+          var allowed = { '#today': 1, '#history': 1, '#insights': 1, '#settings': 1 };
+          var h = allowed[location.hash] ? location.hash : '';
+          location.replace('unlock.html' + h);
         }
       } catch (e) {}
     })();

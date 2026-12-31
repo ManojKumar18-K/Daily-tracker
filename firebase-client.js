@@ -35,10 +35,13 @@
       // Fall through to safe key: "value" extraction from JS object literal
     }
 
+    const stripped = text
+      .replace(/\/\*[\s\S]*?\*\//g, '')
+      .replace(/^\s*\/\/.*$/gm, '');
     const extracted = {};
     for (const key of ALLOWED_KEYS) {
       const re = new RegExp(`["']?${key}["']?\\s*:\\s*["']([^"']+)["']`);
-      const m = text.match(re);
+      const m = stripped.match(re);
       if (m && m[1]) extracted[key] = m[1].trim();
     }
     return validateConfig(extracted);
